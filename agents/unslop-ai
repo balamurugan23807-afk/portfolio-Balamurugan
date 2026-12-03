@@ -1,0 +1,25 @@
+---
+name: unslop-ui
+description: Enforces high-craft editorial dark UI, asymmetric Bento balance, physical 3D lighting, and zero AI-template clichés.
+---
+
+# Unslop UI & Craft Rules
+
+1. **Kill Generic AI Tells:**
+   - Remove decorative `//` code comments from section headers and 3D canvas corners.
+   - Never put pulsing colored dots on every card; reserve accent color (`#10B981`) strictly for live states, active toggles, and the single primary CTA.
+   - Replace uniform flat boxes with layered depth: subtle 3% SVG film-grain noise overlay on the body, hairline borders (`border-white/[0.08]`), and a faint radial top spotlight.
+
+2. **Eliminate Dead Voids:**
+   - Every Bento card in a row MUST have matched visual density. Never pair a tall interactive widget next to a 2-line text card in an `items-stretch` grid.
+   - Keep text line lengths between 55–70 characters max. If a section has short descriptions, use an asymmetric 2-column layout (sticky left rail + compact right stack) instead of full-width empty boxes.
+
+3. **Tactile Motion & 3D:**
+   - Avoid basic green wireframe spheres. Use physical lighting (`MeshPhysicalMaterial` / matte obsidian + subtle emerald rim light) with smooth cursor damping.
+   - Floating docks must only appear after scrolling past the Hero and must never collide with card content (`pb-32` bottom clearance).
+
+   ## Big-Tech Design Craft (Google + Meta Synthesis)
+- **Tonal Surface Hierarchy (Google M3):** Use 3 distinct dark surface tiers (`#0B0D10` base, `#12161C` container, `#191F28` interactive hover) with ultra-subtle hairline borders (`border-white/[0.06]`) instead of heavy glowing outlines.
+- **Signature Motion Curves:** Use Google's emphasized decelerate curve (`[0.2, 0, 0, 1]`, 250ms–400ms) for modals, drawers, and layout snaps. Eliminate bouncy/overshoot animations.
+- **High-Utility Scannability (Meta):** Enforce strict 4px/8px spacing grids, 55–65ch max line length, and instant tactile press feedback (`active:scale-[0.98]`) on every clickable button or card.
+- **Restrained Accent Discipline:** Keep 90% of the viewport monochrome obsidian, slate, and bone white. Use Signal Emerald (`#10B981`) strictly for active states, live telemetry, and the single primary CTA.
