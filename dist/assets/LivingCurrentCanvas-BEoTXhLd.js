@@ -1,4 +1,4 @@
-import{a,j as l}from"./motion-vendor-DS_8718a.js";import{C as te,b as P,a as oe,V as u,T as re,B as ae,c as G,S as K,u as se,M as h}from"./three-vendor-BSCzw6eM.js";import{u as ne,a as le,b as ie,L as k}from"./index-BdY2RZuC.js";const ce=`
+import{a,j as l}from"./motion-vendor-DS_8718a.js";import{C as te,b as P,a as oe,V as u,T as re,B as ae,c as G,S as K,u as se,M as h}from"./three-vendor-BSCzw6eM.js";import{u as ne,a as le,b as ie,L as k}from"./index-Ca90iiTA.js";const ce=`
   varying vec2 vUv;
   varying vec3 vNormalView;
   varying vec3 vViewDir;
