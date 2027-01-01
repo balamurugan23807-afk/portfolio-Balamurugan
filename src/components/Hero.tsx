@@ -396,7 +396,7 @@ export const Hero: React.FC<HeroProps> = ({ introDone }) => {
           <p className="font-mono text-xs font-semibold tracking-[0.22em] text-[var(--accent-emerald)] uppercase">
             Aspiring Software Engineer
           </p>
-          <h1 className="mt-2 font-mono text-3xl font-bold tracking-[0.12em] text-[var(--text-primary)] sm:text-5xl">
+          <h1 className="display-hero-name mt-2 font-mono font-bold text-[var(--text-primary)]">
             BALAMURUGAN S
           </h1>
           <p className="mt-2 font-mono text-xs font-medium tracking-wide text-[var(--text-secondary)] sm:text-sm">

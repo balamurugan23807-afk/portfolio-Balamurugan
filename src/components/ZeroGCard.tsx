@@ -124,6 +124,15 @@ export const ZeroGCard: React.FC<ZeroGCardProps> = ({
             background: `radial-gradient(320px circle at var(--glow-x) var(--glow-y), ${ROLE_SPECULAR_GLOW[roleZone]}, transparent 68%)`,
           }}
         />
+        {/* Delicate top specular edge hairline (Google Material 3 Expressive surface polish) */}
+        <motion.div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-x-6 top-0 h-px rounded-full"
+          style={{
+            opacity: tiltEnabled ? springGlowOpacity : 0,
+            background: `linear-gradient(90deg, transparent, var(--border-hairline-strong), transparent)`,
+          }}
+        />
         <div
           className="relative z-10 h-full"
           style={{ transform: 'translateZ(0px)' }}

@@ -86,9 +86,21 @@
     background-color: var(--bg-canvas);
     color: var(--text-primary);
     font-family: var(--font-sans);
+    font-feature-settings: "cv02", "cv03", "cv04", "cv11";
     overflow-x: clip;
     scroll-padding-block-start: 4.75rem;
     -webkit-tap-highlight-color: transparent;
+  }
+
+  /* Fluid optical display scaling (mobile -> ultrawide) */
+  .display-hero-name {
+    font-size: clamp(2rem, 4.6vw, 3.35rem);
+    letter-spacing: clamp(0.08em, 0.25vw, 0.14em);
+  }
+
+  .display-section-title {
+    font-size: clamp(1.65rem, 3.2vw, 2.35rem);
+    letter-spacing: -0.025em;
   }
 
   body {
