@@ -17,6 +17,7 @@ import { CommandDock } from './components/CommandDock';
 import { CommandPalette } from './components/CommandPalette';
 import { ResumeModal } from './components/ResumeModal';
 import { BrandMark } from './components/BrandMark';
+import { PortfolioBot } from './components/PortfolioBot';
 import { PROFILE } from './data/portfolioData';
 
 // Lazy-load secondary 3D scenes to keep initial interactive bundle light
@@ -133,6 +134,7 @@ const PortfolioShell: React.FC = () => {
           onOpenResume={() => setResumeOpen(true)}
           onOpenSearch={() => setPaletteOpen(true)}
         />
+        <PortfolioBot onOpenResume={() => setResumeOpen(true)} />
         <CommandPalette
           open={paletteOpen}
           onClose={() => setPaletteOpen(false)}
