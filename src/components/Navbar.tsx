@@ -5,7 +5,7 @@ import { PROFILE } from '../data/portfolioData';
 import { usePhysics } from '../context/PhysicsContext';
 import { useTheme } from '../context/ThemeContext';
 import { LivingStageId, useLivingCurrent } from '../context/LivingCurrentContext';
-import { EMPHASIZED_TRANSITION, SPATIAL_SPRING } from '../lib/motion';
+import { SPATIAL_SPRING } from '../lib/motion';
 import { BrandMark } from './BrandMark';
 
 const NAV_SECTIONS: Array<{ id: LivingStageId; label: string }> = [
@@ -40,7 +40,14 @@ export const Navbar: React.FC = () => {
 
   const handleNavClick = (id: LivingStageId) => {
     setMobileMenuOpen(false);
-    jumpToStage(id);
+    // Wait for mobile menu height collapse to start so sticky header reflow never cancels scroll
+    window.setTimeout(() => {
+      const target = document.getElementById(id);
+      if (target) {
+        target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }
+      jumpToStage(id);
+    }, 120);
   };
 
   return (
@@ -151,17 +158,18 @@ export const Navbar: React.FC = () => {
       </div>
 
       {/* Mobile Dropdown Navigation Drawer */}
-      <AnimatePresence>
+      <AnimatePresence initial={false}>
         {mobileMenuOpen && (
           <motion.nav
+            key="mobile-nav-drawer"
             initial={{ opacity: 0, height: 0 }}
             animate={{ opacity: 1, height: 'auto' }}
             exit={{ opacity: 0, height: 0 }}
-            transition={EMPHASIZED_TRANSITION}
+            transition={{ duration: 0.26, ease: [0.23, 1, 0.32, 1] }}
             aria-label="Mobile sections"
-            className="overflow-hidden border-t border-[var(--border-hairline)] bg-[var(--bg-surface)]/95 px-4 py-3 backdrop-blur-md lg:hidden"
+            className="overflow-hidden border-t border-[var(--border-hairline)] bg-[var(--bg-surface)]/95 backdrop-blur-md lg:hidden"
           >
-            <div className="grid grid-cols-2 gap-2">
+            <div className="grid grid-cols-2 gap-2 px-4 py-3.5">
               {NAV_SECTIONS.map((sec) => {
                 const isActive = activeStage === sec.id;
                 return (
@@ -169,7 +177,7 @@ export const Navbar: React.FC = () => {
                     key={sec.id}
                     type="button"
                     onClick={() => handleNavClick(sec.id)}
-                    className={`rounded-xl border px-3 py-2 text-left font-mono text-xs font-medium transition-colors active:scale-[0.98] ${
+                    className={`rounded-xl border px-3.5 py-2.5 text-left font-mono text-xs font-medium transition-colors duration-150 active:scale-[0.97] ${
                       isActive
                         ? 'border-[var(--accent-emerald-border)] bg-[var(--accent-emerald-bg)] text-[var(--accent-emerald)]'
                         : 'border-[var(--border-hairline)] bg-[var(--bg-inset)] text-[var(--text-primary)]'
