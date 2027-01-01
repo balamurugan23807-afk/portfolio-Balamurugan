@@ -6,6 +6,7 @@ import { usePhysics } from '../context/PhysicsContext';
 import { useTheme } from '../context/ThemeContext';
 import { LivingStageId, useLivingCurrent } from '../context/LivingCurrentContext';
 import { EMPHASIZED_TRANSITION, SPATIAL_SPRING } from '../lib/motion';
+import { BrandMark } from './BrandMark';
 
 const NAV_SECTIONS: Array<{ id: LivingStageId; label: string }> = [
   { id: 'story', label: 'About' },
@@ -50,10 +51,7 @@ export const Navbar: React.FC = () => {
           href="#top"
           className="group inline-flex shrink-0 items-center gap-2.5 font-mono text-xs font-semibold tracking-wider text-[var(--text-primary)] transition-transform duration-150 active:scale-[0.98] sm:text-sm"
         >
-          <span className="relative flex h-2.5 w-2.5 items-center justify-center">
-            <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-[var(--accent-emerald)] opacity-55" />
-            <span className="relative inline-flex h-2 w-2 rounded-full bg-[var(--accent-emerald)]" />
-          </span>
+          <BrandMark className="h-7 w-7 transition-transform duration-200 group-hover:scale-105" />
           <span>{PROFILE.handle}</span>
         </a>
 

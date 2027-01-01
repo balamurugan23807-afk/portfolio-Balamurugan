@@ -483,15 +483,28 @@ const ProjectCard: React.FC<{ project: ProjectItem; index: number }> = ({
             ))}
           </div>
 
-          <a
-            href={project.repoUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="inline-flex items-center gap-1.5 font-mono text-xs font-medium text-[var(--text-primary)] transition-colors hover:text-[var(--accent-emerald)] active:scale-[0.98]"
-          >
-            <GitPullRequest className="h-3.5 w-3.5 text-[var(--text-secondary)]" />
-            <span>Source ↗</span>
-          </a>
+          <div className="flex items-center gap-3">
+            {project.liveUrl && (
+              <a
+                href={project.liveUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                data-testid={`project-live-${project.id}`}
+                className="inline-flex items-center gap-1 rounded-full border border-[var(--accent-emerald-border)] bg-[var(--accent-emerald-bg)] px-2.5 py-1 font-mono text-[11px] font-semibold text-[var(--accent-emerald)] transition-colors hover:brightness-95 active:scale-[0.98]"
+              >
+                <span>Live ↗</span>
+              </a>
+            )}
+            <a
+              href={project.repoUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1.5 font-mono text-xs font-medium text-[var(--text-primary)] transition-colors hover:text-[var(--accent-emerald)] active:scale-[0.98]"
+            >
+              <GitPullRequest className="h-3.5 w-3.5 text-[var(--text-secondary)]" />
+              <span>Source ↗</span>
+            </a>
+          </div>
         </div>
       </div>
     </ZeroGCard>

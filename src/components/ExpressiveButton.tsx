@@ -84,8 +84,10 @@ export const ExpressiveButton: React.FC<ExpressiveButtonProps> = (props) => {
         onClick={props.onClick}
         aria-label={ariaLabel}
         data-testid={testId}
-        onHoverStart={() => setHovered(true)}
-        onHoverEnd={() => {
+        onPointerEnter={(e) => {
+          if (e.pointerType === 'mouse') setHovered(true);
+        }}
+        onPointerLeave={() => {
           setHovered(false);
           setPressed(false);
         }}
@@ -113,8 +115,10 @@ export const ExpressiveButton: React.FC<ExpressiveButtonProps> = (props) => {
       onClick={props.onClick}
       aria-label={ariaLabel}
       data-testid={testId}
-      onHoverStart={() => setHovered(true)}
-      onHoverEnd={() => {
+      onPointerEnter={(e) => {
+        if (e.pointerType === 'mouse') setHovered(true);
+      }}
+      onPointerLeave={() => {
         setHovered(false);
         setPressed(false);
       }}

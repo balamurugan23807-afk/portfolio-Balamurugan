@@ -44,10 +44,10 @@ export type PortraitThoughtState =
   | 'holding'
   | 'retracting';
 
-const POWER_UP_MS = 700;
-const REVEAL_FALLBACK_MS = 1000;
+const POWER_UP_MS = 340;
+const REVEAL_FALLBACK_MS = 820;
 const HOLD_MS = 4000;
-const RETRACT_MS = 800;
+const RETRACT_MS = 380;
 
 const FALLBACK_TELEMETRY: GitHubTelemetry = {
   repoCount: 12,
@@ -122,6 +122,22 @@ export const Hero: React.FC<HeroProps> = ({ introDone }) => {
   }, []);
 
   useEffect(() => {
+    const CACHE_KEY = 'balamurugan_gh_telemetry_v1';
+    const TTL_MS = 10 * 60 * 1000;
+
+    try {
+      const raw = window.sessionStorage.getItem(CACHE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw) as { ts: number; data: GitHubTelemetry };
+        if (parsed && Date.now() - parsed.ts < TTL_MS && parsed.data?.repoCount > 0) {
+          setTelemetry(parsed.data);
+          return;
+        }
+      }
+    } catch {
+      // Ignore storage access errors
+    }
+
     const controller = new AbortController();
     fetch(`${PROFILE.githubApiUrl}?sort=pushed&per_page=100`, {
       signal: controller.signal,
@@ -144,12 +160,18 @@ export const Hero: React.FC<HeroProps> = ({ introDone }) => {
               year: 'numeric',
             })
           : 'RECENT';
-        setTelemetry({
+        const fresh: GitHubTelemetry = {
           repoCount: repos.length,
           latestRepo: latest?.name ?? FALLBACK_TELEMETRY.latestRepo,
           pushedAt: formattedDate.toUpperCase(),
           live: true,
-        });
+        };
+        setTelemetry(fresh);
+        try {
+          window.sessionStorage.setItem(CACHE_KEY, JSON.stringify({ ts: Date.now(), data: fresh }));
+        } catch {
+          // Ignore quota errors
+        }
       })
       .catch(() => setTelemetry(FALLBACK_TELEMETRY));
 
@@ -193,7 +215,8 @@ export const Hero: React.FC<HeroProps> = ({ introDone }) => {
     [clearAllTimers, prefersReducedMotion, schedule, setMachineState]
   );
 
-  // Transition into Phase 3: Full Quote Hold (4000ms STRICTLY after all layers finish revealing)
+  // Transition into Phase 3: Full Quote Hold — stays open so visitors can read comfortably at their own pace.
+  // Click the portrait again, click the card's close button, or press Esc to dismiss smoothly.
   const enterHolding = useCallback(
     (seq: number) => {
       if (seq !== sequenceIdRef.current) return;
@@ -201,11 +224,8 @@ export const Hero: React.FC<HeroProps> = ({ introDone }) => {
 
       clearAllTimers();
       setMachineState('holding');
-      schedule(seq, HOLD_MS, () => {
-        enterRetracting(seq);
-      });
     },
-    [clearAllTimers, enterRetracting, prefersReducedMotion, schedule, setMachineState]
+    [clearAllTimers, prefersReducedMotion, setMachineState]
   );
 
   const startPortraitSequence = useCallback(() => {
@@ -353,7 +373,7 @@ export const Hero: React.FC<HeroProps> = ({ introDone }) => {
         className="pointer-events-none absolute inset-0 bg-gradient-to-b from-transparent via-transparent to-[var(--bg-canvas)]/55"
       />
 
-      <div className="relative z-10 mx-auto max-w-6xl px-4 pb-16 pt-10 text-center sm:px-6 sm:pb-20 sm:pt-14 lg:px-8">
+      <div className="relative z-10 mx-auto max-w-6xl px-4 pb-12 pt-7 text-center sm:px-6 sm:pb-16 sm:pt-10 lg:px-8">
         {/* Name & Title Composition */}
         <motion.div
           {...stepReveal(0.06, true)}
@@ -390,7 +410,7 @@ export const Hero: React.FC<HeroProps> = ({ introDone }) => {
         {/* Central 3D Portrait Stage (Corner Pills Safely Separate from Lower Quote Flow) */}
         <div
           style={{ perspective: 1100 }}
-          className="relative mx-auto mt-8 flex min-h-[300px] max-w-5xl flex-col items-center justify-center sm:min-h-[350px]"
+          className="relative mx-auto mt-5 flex min-h-[270px] max-w-5xl flex-col items-center justify-center sm:min-h-[300px]"
         >
           {/* Ambient Neural Backdrop (dims softly during powered/quote reveal) */}
           {!isMobile && (
@@ -629,18 +649,37 @@ export const Hero: React.FC<HeroProps> = ({ introDone }) => {
           </motion.div>
         </div>
 
-        {/* Dedicated Emerging Quote Stage Directly Below Portrait (Zero Badge Overlap, Exact Opacity: 1) */}
-        <AnimatePresence>
+        {/* Dedicated Emerging Quote Stage Directly Below Portrait (Smooth Height Expand/Collapse — Zero Layout Jump) */}
+        <AnimatePresence initial={false}>
           {showQuotePanel && (
             <motion.div
               id="thought-in-depth-quote"
               data-testid="thought-in-depth-quote"
               aria-live="polite"
-              initial={prefersReducedMotion ? { opacity: 1 } : { opacity: 0, y: 16 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, y: -10 }}
-              transition={{ duration: 0.25, ease: EMPHASIZED_EASE }}
-              className="relative z-30 mx-auto mt-2 w-full max-w-2xl px-2 sm:px-4"
+              initial={
+                prefersReducedMotion
+                  ? { opacity: 1, height: 'auto' }
+                  : { opacity: 0, height: 0, scale: 0.96, y: 8 }
+              }
+              animate={
+                isRetracting
+                  ? { opacity: 0, height: 0, scale: 0.97, y: -6 }
+                  : { opacity: 1, height: 'auto', scale: 1, y: 0 }
+              }
+              exit={
+                prefersReducedMotion
+                  ? { opacity: 0 }
+                  : { opacity: 0, height: 0, scale: 0.97, y: -6 }
+              }
+              transition={
+                prefersReducedMotion
+                  ? { duration: 0.01 }
+                  : {
+                      duration: isRetracting ? 0.36 : 0.42,
+                      ease: EMPHASIZED_EASE,
+                    }
+              }
+              className="relative z-30 mx-auto mt-2 w-full max-w-2xl overflow-hidden px-2 sm:px-4"
             >
               {/* Delicate luminous energy filament stemming smoothly from portrait into quote */}
               <motion.div
@@ -656,14 +695,30 @@ export const Hero: React.FC<HeroProps> = ({ introDone }) => {
                 className="mx-auto mb-2 h-4 w-px bg-gradient-to-b from-[var(--accent-emerald)] to-[var(--accent-cobalt)]"
               />
 
-              <div className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-6 py-5 shadow-[var(--shadow-card-hover)] sm:px-8 sm:py-6">
-                {/* Layer 1 (Enters at 0ms of revealing -> opacity 1; Retracts LAST at +0.36s) */}
+              <div className="relative overflow-hidden rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)]/95 px-6 py-5 shadow-[var(--shadow-card-hover)] backdrop-blur-md sm:px-8 sm:py-6">
+                {/* Subtle top gradient accent hairline */}
+                <div
+                  aria-hidden="true"
+                  className="absolute inset-x-0 top-0 h-[2px] bg-gradient-to-r from-[var(--accent-emerald)] via-[var(--accent-cobalt)] to-[var(--accent-violet)] opacity-75"
+                />
+
+                {/* Unobtrusive close button so users can dismiss anytime after reading */}
+                <button
+                  type="button"
+                  onClick={dismissSequence}
+                  aria-label="Close quote"
+                  className="absolute right-3 top-3 inline-flex h-7 w-7 items-center justify-center rounded-full border border-[var(--border-hairline)] bg-[var(--bg-inset)] font-mono text-xs text-[var(--text-secondary)] transition-colors hover:text-[var(--text-primary)]"
+                >
+                  ×
+                </button>
+
+                {/* Layer 1 */}
                 <motion.p
                   data-testid="thought-layer-1"
                   initial={
                     prefersReducedMotion
                       ? 'visible'
-                      : { opacity: 0, y: 20, filter: 'blur(4px)' }
+                      : { opacity: 0, y: 12, filter: 'blur(4px)' }
                   }
                   animate={quoteVariantKey}
                   variants={{
@@ -673,15 +728,15 @@ export const Hero: React.FC<HeroProps> = ({ introDone }) => {
                       filter: 'blur(0px)',
                       transition: prefersReducedMotion
                         ? { duration: 0.01 }
-                        : { duration: 0.44, delay: 0.0, ease: EMPHASIZED_EASE },
+                        : { duration: 0.38, delay: 0.04, ease: EMPHASIZED_EASE },
                     },
                     retract: {
                       opacity: 0,
-                      y: -14,
-                      filter: 'blur(2px)',
+                      y: -8,
+                      filter: 'blur(3px)',
                       transition: prefersReducedMotion
                         ? { duration: 0.01 }
-                        : { duration: 0.34, delay: 0.36, ease: EMPHASIZED_EASE },
+                        : { duration: 0.22, delay: 0.0, ease: EMPHASIZED_EASE },
                     },
                   }}
                   className="font-mono text-xs font-semibold tracking-[0.14em] text-[var(--accent-emerald)] uppercase sm:text-sm"
@@ -689,13 +744,13 @@ export const Hero: React.FC<HeroProps> = ({ introDone }) => {
                   &ldquo;Every thing I learn
                 </motion.p>
 
-                {/* Layer 2 (180ms stagger -> opacity 1; Retracts SECOND at +0.18s) */}
+                {/* Layer 2 */}
                 <motion.p
                   data-testid="thought-layer-2"
                   initial={
                     prefersReducedMotion
                       ? 'visible'
-                      : { opacity: 0, y: 22, filter: 'blur(4px)' }
+                      : { opacity: 0, y: 14, filter: 'blur(4px)' }
                   }
                   animate={quoteVariantKey}
                   variants={{
@@ -705,15 +760,15 @@ export const Hero: React.FC<HeroProps> = ({ introDone }) => {
                       filter: 'blur(0px)',
                       transition: prefersReducedMotion
                         ? { duration: 0.01 }
-                        : { duration: 0.46, delay: 0.18, ease: EMPHASIZED_EASE },
+                        : { duration: 0.4, delay: 0.14, ease: EMPHASIZED_EASE },
                     },
                     retract: {
                       opacity: 0,
-                      y: -14,
-                      filter: 'blur(2px)',
+                      y: -8,
+                      filter: 'blur(3px)',
                       transition: prefersReducedMotion
                         ? { duration: 0.01 }
-                        : { duration: 0.32, delay: 0.18, ease: EMPHASIZED_EASE },
+                        : { duration: 0.2, delay: 0.0, ease: EMPHASIZED_EASE },
                     },
                   }}
                   className="mt-2 text-base font-medium leading-snug text-[var(--text-primary)] sm:text-lg"
@@ -724,13 +779,13 @@ export const Hero: React.FC<HeroProps> = ({ introDone }) => {
                   <span className="font-semibold text-[var(--accent-cobalt)]">build</span>
                 </motion.p>
 
-                {/* Layer 3 (360ms stagger, finishes at ~860ms -> strictly triggers 4000ms Hold on completion!; Retracts FIRST at 0ms) */}
+                {/* Layer 3 */}
                 <motion.p
                   data-testid="thought-layer-3"
                   initial={
                     prefersReducedMotion
                       ? 'visible'
-                      : { opacity: 0, y: 24, filter: 'blur(4px)' }
+                      : { opacity: 0, y: 16, filter: 'blur(4px)' }
                   }
                   animate={quoteVariantKey}
                   variants={{
@@ -740,15 +795,15 @@ export const Hero: React.FC<HeroProps> = ({ introDone }) => {
                       filter: 'blur(0px)',
                       transition: prefersReducedMotion
                         ? { duration: 0.01 }
-                        : { duration: 0.48, delay: 0.36, ease: EMPHASIZED_EASE },
+                        : { duration: 0.42, delay: 0.24, ease: EMPHASIZED_EASE },
                     },
                     retract: {
                       opacity: 0,
-                      y: -14,
-                      filter: 'blur(2px)',
+                      y: -8,
+                      filter: 'blur(3px)',
                       transition: prefersReducedMotion
                         ? { duration: 0.01 }
-                        : { duration: 0.3, delay: 0.0, ease: EMPHASIZED_EASE },
+                        : { duration: 0.18, delay: 0.0, ease: EMPHASIZED_EASE },
                     },
                   }}
                   onAnimationComplete={(def) => {
@@ -761,6 +816,10 @@ export const Hero: React.FC<HeroProps> = ({ introDone }) => {
                   reminds me how much there is{' '}
                   <span className="text-[var(--accent-emerald)]">left to learn.</span>&rdquo;
                 </motion.p>
+
+                <p className="mt-3 font-mono text-[10px] tracking-[0.16em] text-[var(--text-secondary)] uppercase opacity-75">
+                  Click portrait or press Esc to close
+                </p>
               </div>
             </motion.div>
           )}

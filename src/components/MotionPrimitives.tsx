@@ -165,8 +165,8 @@ export const RevealCard: React.FC<{
       }
       transition={{
         ...SPATIAL_SPRING,
-        opacity: { duration: 0.36, ease: EMPHASIZED_EASE },
-        delay: Math.min(index * 0.065, 0.32),
+        opacity: { duration: 0.32, ease: EMPHASIZED_EASE },
+        delay: Math.min(Math.sqrt(Math.max(0, index)) * 0.055, 0.2),
       }}
       className={className}
     >

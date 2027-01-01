@@ -46,7 +46,7 @@ export const CommandDock: React.FC<CommandDockProps> = ({
               : { duration: 0.28, ease: EMPHASIZED_EASE }
           }
           data-testid="command-dock"
-          className="pointer-events-none fixed inset-x-0 bottom-5 z-40 flex flex-col items-center justify-center px-4"
+          className="pointer-events-none fixed inset-x-0 bottom-[max(1.25rem,env(safe-area-inset-bottom))] z-40 flex flex-col items-center justify-center px-4"
         >
           {/* Frosted Glass Pill Dock */}
           <nav

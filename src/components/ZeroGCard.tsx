@@ -92,8 +92,8 @@ export const ZeroGCard: React.FC<ZeroGCardProps> = ({
       }
       transition={{
         ...SPATIAL_SPRING,
-        opacity: { duration: 0.38, ease: EMPHASIZED_EASE },
-        delay: prefersReducedMotion ? 0 : Math.min(driftOffset * 0.065, 0.32),
+        opacity: { duration: 0.32, ease: EMPHASIZED_EASE },
+        delay: prefersReducedMotion ? 0 : Math.min(Math.sqrt(Math.max(0, driftOffset)) * 0.055, 0.2),
       }}
       style={{ perspective: 1100 }}
       className="h-full"

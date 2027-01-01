@@ -1,6 +1,6 @@
 import React, { Component, Suspense, useEffect, useMemo, useRef, useState } from 'react';
-import { Canvas, useFrame } from '@react-three/fiber';
-import { Float } from '@react-three/drei';
+import { Canvas, useFrame, useThree } from '@react-three/fiber';
+import { Environment, Lightformer } from '@react-three/drei';
 import { AnimatePresence, motion } from 'framer-motion';
 import * as THREE from 'three';
 import { RoleZone, SKILLS, SkillCategory, SkillItem } from '../data/portfolioData';
@@ -9,7 +9,8 @@ import { useTheme } from '../context/ThemeContext';
 import { useLivingCurrent } from '../context/LivingCurrentContext';
 import { SectionHeader } from './SectionHeader';
 import { ScrollReveal, SectionAmbient } from './MotionPrimitives';
-import { SPATIAL_SPRING } from '../lib/motion';
+import { TAB_SPRING, UI_SPRING } from '../lib/motion';
+import { useWebGLInView } from '../lib/useWebGLInView';
 
 const CATEGORIES: SkillCategory[] = [
   'All',
@@ -47,335 +48,283 @@ const ROLE_HEX_LIGHT: Record<RoleZone, string> = {
 
 const ROLE_HEX_DARK: Record<RoleZone, string> = {
   emerald: '#10B981',
-  cobalt: '#60A5FA',
+  cobalt: '#3B82F6',
   violet: '#A78BFA',
-  amber: '#FB923C',
+  amber: '#22D3EE',
 };
 
-type DomainHub = Exclude<SkillCategory, 'All'>;
+type OrbitCategory = Exclude<SkillCategory, 'All'>;
 
-const HUB_POSITIONS: Record<DomainHub, [number, number, number]> = {
-  Languages: [-1.15, 0.9, 0.3],
-  'AI & Automation': [1.15, 0.85, -0.25],
-  Domains: [-1.05, -0.85, -0.3],
-  Tools: [1.1, -0.9, 0.3],
-};
-
-const HUB_ROLE: Record<DomainHub, RoleZone> = {
-  Languages: 'emerald',
-  'AI & Automation': 'cobalt',
-  Domains: 'violet',
-  Tools: 'amber',
-};
-
-interface SkillNode3D {
-  skill: SkillItem;
-  pos: [number, number, number];
-  hubPos: [number, number, number];
+interface OrbitConfig {
+  category: OrbitCategory;
+  role: RoleZone;
+  radius: number;
+  tiltX: number;
+  tiltZ: number;
+  speed: number;
 }
 
-function buildSkillGraph(): SkillNode3D[] {
-  const byCategory: Record<DomainHub, SkillItem[]> = {
-    Languages: [],
-    'AI & Automation': [],
-    Domains: [],
-    Tools: [],
-  };
-  SKILLS.forEach((s) => byCategory[s.category].push(s));
+const ORBIT_CONFIGS: OrbitConfig[] = [
+  { category: 'Languages', role: 'emerald', radius: 0.92, tiltX: 0.36, tiltZ: 0.14, speed: 0.28 },
+  { category: 'AI & Automation', role: 'cobalt', radius: 1.24, tiltX: -0.44, tiltZ: 0.32, speed: -0.22 },
+  { category: 'Domains', role: 'violet', radius: 1.56, tiltX: 0.62, tiltZ: -0.38, speed: 0.17 },
+  { category: 'Tools', role: 'amber', radius: 1.88, tiltX: -0.26, tiltZ: -0.46, speed: -0.14 },
+];
 
-  const nodes: SkillNode3D[] = [];
-  (Object.keys(byCategory) as DomainHub[]).forEach((hub) => {
-    const items = byCategory[hub];
-    const [hx, hy, hz] = HUB_POSITIONS[hub];
-    items.forEach((skill, idx) => {
-      const angle = (idx / items.length) * Math.PI * 2 + 0.4;
-      const radius = 0.72 + (idx % 2) * 0.16;
-      const px = hx + Math.cos(angle) * radius;
-      const py = hy + Math.sin(angle) * radius * 0.82;
-      const pz = hz + Math.sin(angle * 1.5) * 0.48;
-      nodes.push({
-        skill,
-        pos: [px, py, pz],
-        hubPos: [hx, hy, hz],
-      });
-    });
-  });
-  return nodes;
-}
-
-interface SkillsGraphSceneProps {
+interface AstrolabeSceneProps {
   activeCategory: SkillCategory;
   activeSkill: string | null;
   onHoverSkill: (skillName: string | null) => void;
   onSelectSkill: (skillName: string) => void;
   reducedMotion: boolean;
   isLight: boolean;
+  isCompact: boolean;
+  dragSpinRef: React.MutableRefObject<{ yaw: number; pitch: number }>;
 }
 
-const SkillsGraphScene: React.FC<SkillsGraphSceneProps> = ({
+const SkillsAstrolabeScene: React.FC<AstrolabeSceneProps> = ({
   activeCategory,
   activeSkill,
   onHoverSkill,
   onSelectSkill,
   reducedMotion,
   isLight,
+  isCompact,
+  dragSpinRef,
 }) => {
+  const { gl } = useThree();
   const { getStageActivation } = useLivingCurrent();
-  const groupRef = useRef<THREE.Group>(null);
-  const pulseRefs = useRef<Array<THREE.Mesh | null>>([]);
-  const hubMeshRefs = useRef<Array<THREE.Mesh | null>>([]);
-  const hubMatRefs = useRef<Array<THREE.MeshStandardMaterial | null>>([]);
-  const skillMeshRefs = useRef<Array<THREE.Mesh | null>>([]);
-  const skillMatRefs = useRef<Array<THREE.MeshStandardMaterial | null>>([]);
-  const skillNodes = useMemo(() => buildSkillGraph(), []);
-  const hubs = useMemo(() => Object.keys(HUB_POSITIONS) as DomainHub[], []);
+  const rootRef = useRef<THREE.Group>(null);
+  const coreRef = useRef<THREE.Mesh>(null);
+  const coreRingRef = useRef<THREE.Mesh>(null);
+  const orbitGroupRefs = useRef<Array<THREE.Group | null>>([]);
+  const orbitRingMatRefs = useRef<Array<THREE.MeshBasicMaterial | null>>([]);
+  const nodeRefs = useRef<Map<string, THREE.Mesh>>(new Map());
+  const nodeMatRefs = useRef<Map<string, THREE.MeshPhysicalMaterial>>(new Map());
+
   const palette = isLight ? ROLE_HEX_LIGHT : ROLE_HEX_DARK;
 
-  const lineObjects = useMemo(() => {
-    return skillNodes.map((n) => {
-      const geo = new THREE.BufferGeometry().setFromPoints([
-        new THREE.Vector3(...n.hubPos),
-        new THREE.Vector3(...n.pos),
-      ]);
-      const mat = new THREE.LineBasicMaterial({
-        color: palette[n.skill.roleZone],
-        transparent: true,
-        opacity: 0.6,
-      });
-      return new THREE.Line(geo, mat);
-    });
-  }, [skillNodes, palette]);
-
-  // Inter-hub core ring lines
-  const hubCrossLines = useMemo(() => {
-    const positions = Object.values(HUB_POSITIONS);
-    const lines: THREE.Line[] = [];
-    for (let i = 0; i < positions.length; i++) {
-      for (let j = i + 1; j < positions.length; j++) {
-        const geo = new THREE.BufferGeometry().setFromPoints([
-          new THREE.Vector3(...positions[i]),
-          new THREE.Vector3(...positions[j]),
-        ]);
-        const mat = new THREE.LineBasicMaterial({
-          color: isLight ? '#94A3B8' : '#475569',
-          transparent: true,
-          opacity: 0.25,
-        });
-        lines.push(new THREE.Line(geo, mat));
-      }
-    }
-    return lines;
-  }, [isLight]);
+  const grouped = useMemo(() => {
+    const map: Record<OrbitCategory, SkillItem[]> = {
+      Languages: [],
+      'AI & Automation': [],
+      Domains: [],
+      Tools: [],
+    };
+    SKILLS.forEach((s) => map[s.category].push(s));
+    return map;
+  }, []);
 
   useEffect(() => {
     return () => {
-      lineObjects.forEach((l) => {
-        l.geometry.dispose();
-        (l.material as THREE.Material).dispose();
-      });
-      hubCrossLines.forEach((l) => {
-        l.geometry.dispose();
-        (l.material as THREE.Material).dispose();
-      });
+      gl.domElement.style.cursor = 'auto';
     };
-  }, [lineObjects, hubCrossLines]);
-
-  useEffect(() => {
-    skillNodes.forEach((n, idx) => {
-      const mat = lineObjects[idx].material as THREE.LineBasicMaterial;
-      mat.color.set(palette[n.skill.roleZone]);
-    });
-  }, [skillNodes, lineObjects, palette]);
+  }, [gl]);
 
   useFrame((state, delta) => {
     const dt = Math.min(delta, 0.05);
-    if (!groupRef.current) return;
+    const t = state.clock.elapsedTime;
+    const damp = 1 - Math.exp(-7.5 * dt);
+    const skillsEnergy = 0.65 + getStageActivation('skills') * 0.35;
 
-    const damp = 1 - Math.exp(-8.5 * dt);
-    const skillsEnergy = 0.55 + getStageActivation('skills') * 0.45;
+    if (rootRef.current && !reducedMotion) {
+      rootRef.current.rotation.y += dt * 0.08 + dragSpinRef.current.yaw;
+      dragSpinRef.current.yaw *= Math.exp(-5 * dt);
+      const targetPitch = Math.sin(t * 0.35) * 0.08 + dragSpinRef.current.pitch;
+      rootRef.current.rotation.x = THREE.MathUtils.lerp(
+        rootRef.current.rotation.x,
+        targetPitch,
+        damp
+      );
+      dragSpinRef.current.pitch *= Math.exp(-3.5 * dt);
+    }
 
-    if (!reducedMotion) {
-      const targetSpeed = activeSkill ? 0.14 : 0.22;
-      groupRef.current.rotation.y += dt * targetSpeed;
-      groupRef.current.rotation.x = Math.sin(state.clock.elapsedTime * 0.35) * 0.14;
+    // Subtle gentle camera distance adaptation
+    const targetZ = isCompact ? 5.35 : activeCategory !== 'All' || activeSkill ? 4.45 : 4.85;
+    state.camera.position.z = THREE.MathUtils.lerp(state.camera.position.z, targetZ, damp * 0.6);
 
-      // Smooth camera movement tracking active category hub
-      const camTargetX =
-        activeCategory === 'All'
-          ? 0
-          : HUB_POSITIONS[activeCategory][0] * 0.45;
-      const camTargetY =
-        activeCategory === 'All'
-          ? 0
-          : HUB_POSITIONS[activeCategory][1] * 0.45;
-      const camDamp = 1 - Math.exp(-3.4 * dt);
-      state.camera.position.x = THREE.MathUtils.lerp(state.camera.position.x, camTargetX, camDamp);
-      state.camera.position.y = THREE.MathUtils.lerp(state.camera.position.y, camTargetY, camDamp);
-      state.camera.lookAt(0, 0, 0);
+    if (coreRef.current && !reducedMotion) {
+      coreRef.current.rotation.y -= dt * 0.35;
+      coreRef.current.rotation.x += dt * 0.16;
+    }
+    if (coreRingRef.current && !reducedMotion) {
+      coreRingRef.current.rotation.z += dt * 0.25;
+    }
 
-      const elapsed = state.clock.elapsedTime;
-      for (let i = 0; i < skillNodes.length; i++) {
-        const n = skillNodes[i];
-        const inCategory =
-          activeCategory === 'All' || n.skill.category === activeCategory;
-        const isHighlighted = activeSkill === n.skill.name;
-        const dimmed = !inCategory || (activeSkill !== null && !isHighlighted);
-        const isMatch = inCategory && (!activeSkill || isHighlighted);
+    for (let i = 0; i < ORBIT_CONFIGS.length; i++) {
+      const cfg = ORBIT_CONFIGS[i];
+      const oGroup = orbitGroupRefs.current[i];
+      const ringMat = orbitRingMatRefs.current[i];
+      const isCatMatch = activeCategory === 'All' || activeCategory === cfg.category;
+      const isCatFocused = activeCategory === cfg.category;
 
-        // Smooth edge opacity transition
-        const lineMat = lineObjects[i].material as THREE.LineBasicMaterial;
-        const targetLineOpacity = (isHighlighted ? 0.95 : isMatch ? 0.65 : 0.12) * skillsEnergy;
-        lineMat.opacity = THREE.MathUtils.lerp(lineMat.opacity, targetLineOpacity, damp);
-
-        // Smooth node scale, emissive & opacity transition
-        const mesh = skillMeshRefs.current[i];
-        const mat = skillMatRefs.current[i];
-        if (mesh && mat) {
-          const targetScale = isHighlighted ? 1.62 : dimmed ? 0.65 : 1.06;
-          const nextScale = THREE.MathUtils.lerp(mesh.scale.x, targetScale, damp);
-          mesh.scale.setScalar(nextScale);
-          mat.emissiveIntensity = THREE.MathUtils.lerp(
-            mat.emissiveIntensity,
-            (isHighlighted ? 1.15 : dimmed ? 0.08 : 0.52) * skillsEnergy,
-            damp
-          );
-          mat.opacity = THREE.MathUtils.lerp(
-            mat.opacity,
-            (dimmed ? 0.25 : 0.96) * (0.65 + skillsEnergy * 0.35),
-            damp
-          );
-        }
-
-        // Travelling light pulse along matched clusters
-        const pulse = pulseRefs.current[i];
-        if (!pulse) continue;
-        pulse.visible = isMatch && skillsEnergy > 0.35;
-        if (!pulse.visible) continue;
-        const t = (elapsed * 0.55 + i * 0.17) % 1;
-        pulse.position.set(
-          THREE.MathUtils.lerp(n.hubPos[0], n.pos[0], t),
-          THREE.MathUtils.lerp(n.hubPos[1], n.pos[1], t),
-          THREE.MathUtils.lerp(n.hubPos[2], n.pos[2], t)
-        );
+      if (oGroup && !reducedMotion) {
+        const speedMul = isCatFocused ? 0.55 : activeSkill ? 0.22 : 1.0;
+        oGroup.rotation.y += dt * cfg.speed * speedMul;
       }
 
-      // Smoothly animate the 4 Domain Cluster Hubs
-      for (let i = 0; i < hubs.length; i++) {
-        const hub = hubs[i];
-        const mesh = hubMeshRefs.current[i];
-        const mat = hubMatRefs.current[i];
+      if (ringMat) {
+        const targetOpacity = isCatFocused
+          ? 0.78 * skillsEnergy
+          : isCatMatch
+          ? (isLight ? 0.34 : 0.42) * skillsEnergy
+          : 0.09;
+        ringMat.opacity = THREE.MathUtils.lerp(ringMat.opacity, targetOpacity, damp);
+      }
+
+      const items = grouped[cfg.category];
+      for (let j = 0; j < items.length; j++) {
+        const skill = items[j];
+        const mesh = nodeRefs.current.get(skill.name);
+        const mat = nodeMatRefs.current.get(skill.name);
         if (!mesh || !mat) continue;
 
-        const isHubActive = activeCategory === 'All' || activeCategory === hub;
-        const targetScale = isHubActive ? 1.15 : 0.72;
-        const curScale = THREE.MathUtils.lerp(mesh.scale.x, targetScale, damp);
-        mesh.scale.setScalar(curScale);
-        mesh.rotation.y += dt * (isHubActive ? 0.55 : 0.15);
+        const isHighlighted = activeSkill === skill.name;
+        const dimmed = !isCatMatch || (activeSkill !== null && !isHighlighted);
+
+        const targetScale = isHighlighted ? 1.75 : isCatFocused ? 1.18 : dimmed ? 0.68 : 1.0;
+        mesh.scale.setScalar(THREE.MathUtils.lerp(mesh.scale.x, targetScale, damp));
+
+        mat.opacity = THREE.MathUtils.lerp(mat.opacity, dimmed ? 0.28 : 0.96, damp);
         mat.emissiveIntensity = THREE.MathUtils.lerp(
           mat.emissiveIntensity,
-          (isHubActive ? 0.68 : 0.1) * skillsEnergy,
+          isHighlighted ? 0.95 : isCatFocused ? 0.5 : dimmed ? 0.06 : 0.32,
           damp
         );
-        mat.opacity = THREE.MathUtils.lerp(mat.opacity, isHubActive ? 0.95 : 0.28, damp);
       }
     }
   });
 
   return (
-    <Float speed={reducedMotion ? 0 : 1.4} rotationIntensity={0.1} floatIntensity={0.18}>
-      <group ref={groupRef}>
-        {hubCrossLines.map((line, i) => (
-          <primitive key={`hub-line-${i}`} object={line} />
-        ))}
-        {lineObjects.map((line, i) => (
-          <primitive key={`skill-line-${i}`} object={line} />
-        ))}
+    <group>
+      <Environment resolution={128} frames={2} environmentIntensity={isLight ? 1.05 : 1.15}>
+        <Lightformer
+          form="rect"
+          intensity={2.8}
+          color="#FFFFFF"
+          position={[0, 6, 4]}
+          rotation={[0.45, 0, 0]}
+          scale={[10, 3, 1]}
+        />
+        <Lightformer
+          form="rect"
+          intensity={1.2}
+          color={isLight ? '#ECFDF5' : '#1E293B'}
+          position={[0, -5, 2]}
+          rotation={[-Math.PI / 2, 0, 0]}
+          scale={[12, 8, 1]}
+        />
+        <Lightformer
+          form="ring"
+          intensity={1.6}
+          color={isLight ? '#BFDBFE' : '#60A5FA'}
+          position={[-4, -1, 3]}
+          scale={[4, 4, 1]}
+        />
+      </Environment>
 
-        {/* 4 Domain Cluster Hubs */}
-        {hubs.map((hub, idx) => {
-          const color = palette[HUB_ROLE[hub]];
+      <group ref={rootRef}>
+        {/* Smooth frosted ceramic-glass core (Pixel/Material 3 tactile aesthetic) */}
+        <mesh ref={coreRef}>
+          <sphereGeometry args={[0.31, 48, 48]} />
+          <meshPhysicalMaterial
+            color={isLight ? '#FFFFFF' : '#E2E8F0'}
+            emissive={isLight ? '#059669' : '#3B82F6'}
+            emissiveIntensity={isLight ? 0.1 : 0.28}
+            roughness={0.18}
+            metalness={isLight ? 0.22 : 0.55}
+            clearcoat={1}
+            clearcoatRoughness={0.08}
+          />
+        </mesh>
+        <mesh ref={coreRingRef} rotation={[Math.PI * 0.42, 0.3, 0]}>
+          <torusGeometry args={[0.48, 0.011, 16, 80]} />
+          <meshStandardMaterial
+            color={isLight ? '#64748B' : '#CBD5E1'}
+            roughness={0.28}
+            metalness={0.85}
+            transparent
+            opacity={isLight ? 0.42 : 0.52}
+          />
+        </mesh>
+
+        {/* 4 Tilted Orbital Rings + Precision Satellite Skill Nodes */}
+        {ORBIT_CONFIGS.map((cfg, idx) => {
+          const color = palette[cfg.role];
+          const items = grouped[cfg.category];
           return (
-            <mesh
-              key={hub}
-              ref={(el) => {
-                hubMeshRefs.current[idx] = el;
-              }}
-              position={HUB_POSITIONS[hub]}
-              scale={1.15}
-            >
-              <octahedronGeometry args={[0.2, 0]} />
-              <meshStandardMaterial
+            <group key={cfg.category} rotation={[cfg.tiltX, 0, cfg.tiltZ]}>
+              {/* Static precision orbital track */}
+              <mesh rotation={[Math.PI / 2, 0, 0]}>
+                <torusGeometry args={[cfg.radius, 0.0075, 12, 96]} />
+                <meshBasicMaterial
+                  ref={(el) => {
+                    orbitRingMatRefs.current[idx] = el;
+                  }}
+                  color={color}
+                  transparent
+                  opacity={isLight ? 0.34 : 0.42}
+                />
+              </mesh>
+
+              {/* Rotating satellite group */}
+              <group
                 ref={(el) => {
-                  hubMatRefs.current[idx] = el;
+                  orbitGroupRefs.current[idx] = el;
                 }}
-                color={color}
-                emissive={color}
-                emissiveIntensity={0.65}
-                roughness={0.25}
-                metalness={0.4}
-                transparent
-                opacity={0.95}
-              />
-            </mesh>
+              >
+                {items.map((skill, j) => {
+                  const angle = (j / items.length) * Math.PI * 2 + idx * 0.7;
+                  const x = Math.cos(angle) * cfg.radius;
+                  const z = Math.sin(angle) * cfg.radius;
+                  return (
+                    <mesh
+                      key={skill.name}
+                      ref={(el) => {
+                        if (el) nodeRefs.current.set(skill.name, el);
+                        else nodeRefs.current.delete(skill.name);
+                      }}
+                      position={[x, 0, z]}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onSelectSkill(skill.name);
+                      }}
+                      onPointerOver={(e) => {
+                        e.stopPropagation();
+                        gl.domElement.style.cursor = 'pointer';
+                        onHoverSkill(skill.name);
+                      }}
+                      onPointerOut={(e) => {
+                        e.stopPropagation();
+                        gl.domElement.style.cursor = 'auto';
+                        onHoverSkill(null);
+                      }}
+                    >
+                      <sphereGeometry args={[0.095, 24, 24]} />
+                      <meshPhysicalMaterial
+                        ref={(el) => {
+                          if (el) nodeMatRefs.current.set(skill.name, el);
+                          else nodeMatRefs.current.delete(skill.name);
+                        }}
+                        color={color}
+                        emissive={color}
+                        emissiveIntensity={0.32}
+                        roughness={0.14}
+                        metalness={0.55}
+                        clearcoat={1}
+                        clearcoatRoughness={0.12}
+                        transparent
+                        opacity={0.96}
+                      />
+                    </mesh>
+                  );
+                })}
+              </group>
+            </group>
           );
         })}
-
-        {/* 15 Verified Skill Nodes */}
-        {skillNodes.map((n, idx) => {
-          const color = palette[n.skill.roleZone];
-          return (
-            <mesh
-              key={n.skill.name}
-              ref={(el) => {
-                skillMeshRefs.current[idx] = el;
-              }}
-              position={n.pos}
-              scale={1.05}
-              onClick={(e) => {
-                e.stopPropagation();
-                onSelectSkill(n.skill.name);
-              }}
-              onPointerOver={(e) => {
-                e.stopPropagation();
-                onHoverSkill(n.skill.name);
-              }}
-              onPointerOut={(e) => {
-                e.stopPropagation();
-                onHoverSkill(null);
-              }}
-            >
-              <sphereGeometry args={[0.1, 14, 14]} />
-              <meshStandardMaterial
-                ref={(el) => {
-                  skillMatRefs.current[idx] = el;
-                }}
-                color={color}
-                emissive={color}
-                emissiveIntensity={0.5}
-                roughness={0.25}
-                metalness={0.35}
-                transparent
-                opacity={0.96}
-              />
-            </mesh>
-          );
-        })}
-
-        {/* Animated light pulses along connections */}
-        {!reducedMotion &&
-          skillNodes.map((n, i) => (
-            <mesh
-              key={`skill-pulse-${n.skill.name}`}
-              ref={(el) => {
-                pulseRefs.current[i] = el;
-              }}
-            >
-              <sphereGeometry args={[0.042, 8, 8]} />
-              <meshBasicMaterial color={palette[n.skill.roleZone]} />
-            </mesh>
-          ))}
       </group>
-    </Float>
+    </group>
   );
 };
 
@@ -397,30 +346,39 @@ class SkillsWebGLBoundary extends Component<
 }
 
 export const SkillsSection: React.FC = () => {
+  const { prefersReducedMotion } = usePhysics();
+  const { isLight } = useTheme();
   const [activeCategory, setActiveCategory] = useState<SkillCategory>('All');
   const [hoveredSkill, setHoveredSkill] = useState<string | null>(null);
   const [selectedSkill, setSelectedSkill] = useState<string | null>(null);
-  const [isMobile, setIsMobile] = useState(false);
-  const { prefersReducedMotion } = usePhysics();
-  const { isLight } = useTheme();
+  const [isCompact, setIsCompact] = useState(false);
+
+  const astrolabeWrapRef = useRef<HTMLDivElement>(null);
+  const astrolabeInView = useWebGLInView(astrolabeWrapRef, '200px');
+  const dragSpinRef = useRef({ yaw: 0, pitch: 0 });
+  const pointerDownRef = useRef<{ active: boolean; x: number; y: number }>({
+    active: false,
+    x: 0,
+    y: 0,
+  });
 
   useEffect(() => {
-    const check = () => setIsMobile(window.innerWidth < 640);
+    const check = () => setIsCompact(window.innerWidth < 768);
     check();
     window.addEventListener('resize', check);
     return () => window.removeEventListener('resize', check);
   }, []);
 
+  const filtered = useMemo(() => {
+    if (activeCategory === 'All') return SKILLS;
+    return SKILLS.filter((s) => s.category === activeCategory);
+  }, [activeCategory]);
+
   const activeSkill = hoveredSkill ?? selectedSkill;
-
-  const filtered =
-    activeCategory === 'All'
-      ? SKILLS
-      : SKILLS.filter((skill) => skill.category === activeCategory);
-
-  const activeDetail = activeSkill
-    ? SKILLS.find((s) => s.name === activeSkill) ?? null
-    : null;
+  const activeDetail = useMemo(
+    () => SKILLS.find((s) => s.name === activeSkill) ?? null,
+    [activeSkill]
+  );
 
   const toggleSelectSkill = (name: string) => {
     setSelectedSkill((prev) => (prev === name ? null : name));
@@ -429,36 +387,39 @@ export const SkillsSection: React.FC = () => {
   return (
     <section
       id="skills"
-      className="relative overflow-hidden border-b border-[var(--border-hairline)] py-16 sm:py-20"
+      className="relative overflow-x-clip px-4 py-16 sm:px-6 sm:py-20"
     >
       <SectionAmbient variant="cobalt" />
-      <div className="relative z-10 mx-auto max-w-6xl px-4 sm:px-6 lg:px-8">
+
+      <div className="relative z-10 mx-auto max-w-6xl">
         <SectionHeader
-          eyebrow="3D Connecting Skills Network"
+          eyebrow="3D ORBITAL SKILLS ASTROLABE"
           title="Verified Technical Stack"
-          subtitle="JAVA • PYTHON • SQL • N8N • FLASK • TKINTER • CV • IOT"
           roleZone="cobalt"
+          subtitle="JAVA • PYTHON • SQL • N8N • FLASK • TKINTER • CV • IOT"
         />
 
-        {/* Category Filter Connected Pill Group */}
-        <ScrollReveal yOffset={16}>
-          <div className="mb-6 flex flex-wrap items-center justify-between gap-4">
+        {/* Category Filter Tabs */}
+        <ScrollReveal delay={0.04}>
+          <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
             <div
-              role="group"
+              role="tablist"
               aria-label="Filter skills by category"
-              className="inline-flex flex-wrap items-center gap-1 rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-pill-track)] p-1 sm:rounded-full"
+              className="inline-flex flex-wrap items-center gap-1 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-pill-track)] p-1 shadow-inner"
             >
-              {CATEGORIES.map((category) => {
-                const isActive = activeCategory === category;
-                const role = CATEGORY_ROLE[category];
+              {CATEGORIES.map((cat) => {
+                const isActive = activeCategory === cat;
                 return (
                   <button
-                    key={category}
+                    key={cat}
+                    role="tab"
                     type="button"
-                    onClick={() => setActiveCategory(category)}
-                    aria-pressed={isActive}
-                    data-testid={`skill-filter-${category.toLowerCase().replace(/[^a-z0-9]/g, '-')}`}
-                    className={`relative rounded-full px-3.5 py-1.5 font-mono text-xs font-medium transition-colors duration-200 active:scale-[0.96] ${
+                    aria-selected={isActive}
+                    onClick={() => {
+                      setActiveCategory(cat);
+                      setSelectedSkill(null);
+                    }}
+                    className={`relative rounded-full px-3.5 py-1.5 text-xs font-semibold transition-colors sm:text-sm ${
                       isActive
                         ? 'text-[var(--text-primary)]'
                         : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
@@ -466,145 +427,155 @@ export const SkillsSection: React.FC = () => {
                   >
                     {isActive && (
                       <motion.span
-                        layoutId="skills-filter-pill"
-                        transition={SPATIAL_SPRING}
-                        className={`absolute inset-0 rounded-full border ${ROLE_CHIP_STYLE[role]}`}
+                        layoutId="skills-tab-pill"
+                        transition={TAB_SPRING}
+                        className={`absolute inset-0 rounded-full border bg-[var(--bg-surface)] shadow-xs ${
+                          ROLE_CHIP_STYLE[CATEGORY_ROLE[cat]].split(' ')[0]
+                        }`}
                       />
                     )}
-                    <span className="relative z-10">{category}</span>
+                    <span className="relative z-10">{cat}</span>
                   </button>
                 );
               })}
             </div>
 
-            <span className="font-mono text-xs text-[var(--text-secondary)]">
-              HOVER NODE OR PILL TO ISOLATE CLUSTER
+            <span className="font-mono text-[11px] text-[var(--text-secondary)]">
+              DRAG / CLICK ORBIT NODE OR PILL
             </span>
           </div>
         </ScrollReveal>
 
-        <ScrollReveal delay={0.08} yOffset={22}>
+        <ScrollReveal delay={0.08} yOffset={20}>
           <div className="grid grid-cols-1 items-stretch gap-6 rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-5 shadow-[var(--shadow-card)] sm:p-6 lg:grid-cols-12">
-          {/* Interactive 3D Connecting Skills Network (with mobile/reduced-motion fallback) */}
-          <div className="flex flex-col justify-between rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-inset)] p-3 lg:col-span-5">
-            {isMobile || prefersReducedMotion ? (
-              <div className="flex h-48 flex-col items-center justify-center gap-3 rounded-lg border border-dashed border-[var(--border-hairline-strong)] p-4 text-center">
-                <div className="flex items-center gap-2">
-                  <span className="h-3 w-3 rounded-full bg-[var(--accent-emerald)]" />
-                  <span className="h-px w-6 bg-[var(--border-hairline-strong)]" />
-                  <span className="h-3 w-3 rounded-full bg-[var(--accent-cobalt)]" />
-                  <span className="h-px w-6 bg-[var(--border-hairline-strong)]" />
-                  <span className="h-3 w-3 rounded-full bg-[var(--accent-violet)]" />
-                  <span className="h-px w-6 bg-[var(--border-hairline-strong)]" />
-                  <span className="h-3 w-3 rounded-full bg-[var(--accent-amber)]" />
-                </div>
-                <p className="font-mono text-xs font-semibold text-[var(--text-primary)]">
-                  4 DOMAIN HUBS • {SKILLS.length} VERIFIED SKILLS
-                </p>
-                <p className="font-mono text-[11px] text-[var(--text-secondary)]">
-                  Tap any skill pill to inspect details
-                </p>
-              </div>
-            ) : (
-              <div className="h-64 w-full sm:h-72">
+            {/* Interactive 3D Orbital Astrolabe */}
+            <div className="flex flex-col justify-between rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-inset)] p-3 lg:col-span-5">
+              <div
+                ref={astrolabeWrapRef}
+                className="h-64 w-full touch-pan-y select-none sm:h-72"
+                onPointerDown={(e) => {
+                  pointerDownRef.current = { active: true, x: e.clientX, y: e.clientY };
+                }}
+                onPointerMove={(e) => {
+                  if (!pointerDownRef.current.active) return;
+                  const dx = e.clientX - pointerDownRef.current.x;
+                  const dy = e.clientY - pointerDownRef.current.y;
+                  pointerDownRef.current.x = e.clientX;
+                  pointerDownRef.current.y = e.clientY;
+                  dragSpinRef.current.yaw += dx * 0.008;
+                  dragSpinRef.current.pitch = THREE.MathUtils.clamp(
+                    dragSpinRef.current.pitch + dy * 0.005,
+                    -0.55,
+                    0.55
+                  );
+                }}
+                onPointerUp={() => {
+                  pointerDownRef.current.active = false;
+                }}
+                onPointerLeave={() => {
+                  pointerDownRef.current.active = false;
+                }}
+              >
                 <SkillsWebGLBoundary
                   fallback={
                     <div className="flex h-full items-center justify-center font-mono text-xs text-[var(--text-secondary)]">
-                      4 DOMAIN HUBS • {SKILLS.length} VERIFIED SKILLS
+                      4 ORBITS • {SKILLS.length} VERIFIED SKILLS
                     </div>
                   }
                 >
                   <Suspense
                     fallback={
                       <div className="flex h-full items-center justify-center font-mono text-xs text-[var(--text-secondary)]">
-                        INITIALIZING 3D SKILL GRAPH...
+                        LOADING 3D ASTROLABE...
                       </div>
                     }
                   >
                     <Canvas
-                      dpr={[1, 1.5]}
-                      camera={{ position: [0, 0, 4.4], fov: 44 }}
+                      frameloop={astrolabeInView ? 'always' : 'demand'}
+                      dpr={[1, 1.75]}
+                      camera={{ position: [0, 0.2, isCompact ? 5.35 : 4.85], fov: 42 }}
                       gl={{ antialias: true, alpha: true, powerPreference: 'high-performance' }}
                     >
-                      <ambientLight intensity={isLight ? 0.95 : 0.6} />
-                      <directionalLight position={[4, 5, 4]} intensity={1.1} />
-                      <SkillsGraphScene
+                      <ambientLight intensity={isLight ? 1.05 : 0.65} />
+                      <directionalLight position={[4, 6, 4]} intensity={1.35} />
+                      <SkillsAstrolabeScene
                         activeCategory={activeCategory}
                         activeSkill={activeSkill}
                         onHoverSkill={setHoveredSkill}
                         onSelectSkill={toggleSelectSkill}
                         reducedMotion={prefersReducedMotion}
                         isLight={isLight}
+                        isCompact={isCompact}
+                        dragSpinRef={dragSpinRef}
                       />
                     </Canvas>
                   </Suspense>
                 </SkillsWebGLBoundary>
               </div>
-            )}
 
-            {/* Active-Skill Detail Strip */}
-            <div
-              data-testid="active-skill-strip"
-              className="mt-2 flex items-center justify-between gap-2 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 py-2 font-mono text-[11px]"
-            >
-              {activeDetail ? (
-                <>
-                  <span className="truncate font-semibold text-[var(--text-primary)]">
-                    {activeDetail.name}
-                  </span>
-                  <span className="shrink-0 text-[var(--accent-cobalt)]">
-                    {activeDetail.category.toUpperCase()} • {activeDetail.detail}
-                  </span>
-                </>
-              ) : (
-                <>
-                  <span className="font-semibold text-[var(--text-primary)]">
-                    CLUSTER: {activeCategory.toUpperCase()}
-                  </span>
-                  <span className="text-[var(--text-secondary)]">
-                    {filtered.length} CONNECTED NODES
-                  </span>
-                </>
-              )}
-            </div>
-          </div>
-
-          {/* Filterable Color-Coded Semantic Skill Pills */}
-          <motion.div
-            layout
-            className="flex flex-wrap content-start gap-2.5 lg:col-span-7"
-          >
-            <AnimatePresence mode="popLayout">
-              {filtered.map((skill) => {
-                const isHighlighted = activeSkill === skill.name;
-                return (
-                  <motion.button
-                    layout
-                    type="button"
-                    key={skill.name}
-                    onClick={() => toggleSelectSkill(skill.name)}
-                    onMouseEnter={() => setHoveredSkill(skill.name)}
-                    onMouseLeave={() => setHoveredSkill(null)}
-                    onFocus={() => setHoveredSkill(skill.name)}
-                    onBlur={() => setHoveredSkill(null)}
-                    initial={prefersReducedMotion ? false : { opacity: 0, scale: 0.94 }}
-                    animate={{ opacity: 1, scale: isHighlighted ? 1.04 : 1 }}
-                    exit={prefersReducedMotion ? undefined : { opacity: 0, scale: 0.94 }}
-                    transition={SPATIAL_SPRING}
-                    whileTap={prefersReducedMotion ? undefined : { scale: 0.96 }}
-                    className={`inline-flex items-center gap-2 rounded-full border px-3.5 py-2 text-left transition-shadow ${
-                      ROLE_CHIP_STYLE[skill.roleZone]
-                    } ${isHighlighted ? 'shadow-md ring-2 ring-current/25' : 'shadow-xs'}`}
-                  >
-                    <span className="text-sm font-semibold">{skill.name}</span>
-                    <span className="hidden font-mono text-[11px] opacity-80 sm:inline">
-                      • {skill.detail}
+              {/* Active-Skill Detail Strip — clean 2-line wrap on mobile, zero truncation */}
+              <div
+                data-testid="active-skill-strip"
+                className="mt-2 flex flex-col justify-between gap-1 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 py-2 font-mono text-[11px] sm:flex-row sm:items-center sm:gap-2"
+              >
+                {activeDetail ? (
+                  <>
+                    <span className="font-semibold text-[var(--text-primary)]">
+                      {activeDetail.name}
                     </span>
-                  </motion.button>
-                );
-              })}
-            </AnimatePresence>
-          </motion.div>
+                    <span className="text-[var(--accent-cobalt)]">
+                      {activeDetail.category.toUpperCase()} • {activeDetail.detail}
+                    </span>
+                  </>
+                ) : (
+                  <>
+                    <span className="font-semibold text-[var(--text-primary)]">
+                      ORBIT: {activeCategory.toUpperCase()}
+                    </span>
+                    <span className="text-[var(--text-secondary)]">
+                      {filtered.length} ACTIVE NODES
+                    </span>
+                  </>
+                )}
+              </div>
+            </div>
+
+            {/* Filterable Color-Coded Verified Skill Pills */}
+            <motion.div
+              layout
+              className="flex flex-wrap content-start gap-2.5 lg:col-span-7"
+            >
+              <AnimatePresence mode="popLayout">
+                {filtered.map((skill) => {
+                  const isHighlighted = activeSkill === skill.name;
+                  return (
+                    <motion.button
+                      layout
+                      type="button"
+                      key={skill.name}
+                      onClick={() => toggleSelectSkill(skill.name)}
+                      onMouseEnter={() => setHoveredSkill(skill.name)}
+                      onMouseLeave={() => setHoveredSkill(null)}
+                      onFocus={() => setHoveredSkill(skill.name)}
+                      onBlur={() => setHoveredSkill(null)}
+                      initial={prefersReducedMotion ? false : { opacity: 0, scale: 0.96 }}
+                      animate={{ opacity: 1, scale: isHighlighted ? 1.03 : 1 }}
+                      exit={prefersReducedMotion ? undefined : { opacity: 0, scale: 0.96 }}
+                      transition={UI_SPRING}
+                      whileTap={prefersReducedMotion ? undefined : { scale: 0.96 }}
+                      className={`inline-flex items-center gap-2 rounded-full border px-3.5 py-2 text-left transition-shadow ${
+                        ROLE_CHIP_STYLE[skill.roleZone]
+                      } ${isHighlighted ? 'shadow-md ring-2 ring-current/25' : 'shadow-xs'}`}
+                    >
+                      <span className="text-sm font-semibold">{skill.name}</span>
+                      <span className="hidden font-mono text-[11px] opacity-80 sm:inline">
+                        • {skill.detail}
+                      </span>
+                    </motion.button>
+                  );
+                })}
+              </AnimatePresence>
+            </motion.div>
           </div>
         </ScrollReveal>
       </div>

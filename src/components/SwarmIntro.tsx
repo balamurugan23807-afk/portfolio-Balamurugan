@@ -4,7 +4,7 @@ import { AnimatePresence, motion } from 'framer-motion';
 import * as THREE from 'three';
 import { useTheme } from '../context/ThemeContext';
 import { usePhysics } from '../context/PhysicsContext';
-import { EMPHASIZED_EASE } from '../lib/motion';
+import { EMPHASIZED_EASE, PANEL_SPRING } from '../lib/motion';
 
 interface SwarmIntroProps {
   active: boolean;
@@ -13,19 +13,33 @@ interface SwarmIntroProps {
 
 const NAME_CHARS = 'BALAMURUGAN S'.split('');
 const FRAGMENT_COUNT = 96;
+const DUST_COUNT = 96;
+
+// Snappy timeline constants (seconds) — single WebGL clock, zero cutoffs
+const T_FLOW_START = 0.16;
+const T_FLOW_DUR = 0.72;
+const T_LOCK_START = 0.82;
+const T_LOCK_DUR = 0.56;
+const T_SPIN_START = 1.38;
+const T_SPIN_DUR = 0.82;
+const T_IDENTITY = 2.2;
+const T_PORTRAIT = 2.75;
+const T_HANDOFF = 3.42;
+const T_COMPLETE = 3.8;
 
 function sampleIntroInfinity(u: number, scale = 1, target = new THREE.Vector3()): THREE.Vector3 {
-  const x = 2.85 * scale * Math.cos(u);
-  const y = 1.28 * scale * Math.sin(2 * u);
-  const z = 0.56 * scale * Math.sin(u);
-  return target.set(x, y, z);
+  return target.set(
+    2.85 * scale * Math.cos(u),
+    1.28 * scale * Math.sin(2 * u),
+    0.58 * scale * Math.sin(u)
+  );
 }
 
 /**
- * Glassy fluted sculptural 3D infinity body for Phase 3 Assembly & Phase 4 Fast 3D Rotation.
+ * Glassy fluted sculptural 3D infinity body for Assembly & 360° Holographic Spin.
  */
 function buildIntroInfinitySculpture(isLight: boolean): THREE.BufferGeometry {
-  const sampleCount = 120;
+  const sampleCount = 140;
   const curvePts: THREE.Vector3[] = [];
   for (let i = 0; i < sampleCount; i++) {
     curvePts.push(sampleIntroInfinity((i / sampleCount) * Math.PI * 2));
@@ -33,16 +47,16 @@ function buildIntroInfinitySculpture(isLight: boolean): THREE.BufferGeometry {
   const curve = new THREE.CatmullRomCurve3(curvePts, true, 'catmullrom', 0.5);
 
   const uSegs = 168;
-  const vSegs = 36;
-  const baseRadius = 0.25;
+  const vSegs = 32;
+  const baseRadius = 0.24;
   const positions: number[] = [];
   const colors: number[] = [];
   const indices: number[] = [];
 
-  const emerald = new THREE.Color(isLight ? '#059669' : '#10B981');
+  const emerald = new THREE.Color(isLight ? '#059669' : '#3B82F6');
   const cyan = new THREE.Color(isLight ? '#0891B2' : '#22D3EE');
   const violet = new THREE.Color(isLight ? '#7C3AED' : '#A78BFA');
-  const pearl = new THREE.Color(isLight ? '#FFFFFF' : '#E2E8F0');
+  const pearl = new THREE.Color(isLight ? '#FFFFFF' : '#F8FAFC');
 
   const pt = new THREE.Vector3();
   const tan = new THREE.Vector3();
@@ -62,18 +76,17 @@ function buildIntroInfinitySculpture(isLight: boolean): THREE.BufferGeometry {
     binorm.crossVectors(tan, norm).normalize();
 
     const xNorm = THREE.MathUtils.clamp((pt.x + 2.85) / 5.7, 0, 1);
-    if (xNorm < 0.5) {
-      hue.lerpColors(emerald, cyan, xNorm * 2);
-    } else {
-      hue.lerpColors(cyan, violet, (xNorm - 0.5) * 2);
-    }
+    if (xNorm < 0.5) hue.lerpColors(emerald, cyan, xNorm * 2);
+    else hue.lerpColors(cyan, violet, (xNorm - 0.5) * 2);
 
     const twistPhase = tU * Math.PI * 4;
     for (let j = 0; j <= vSegs; j++) {
       const phi = (j / vSegs) * Math.PI * 2;
-      const flute = 0.04 * Math.cos(10 * phi + twistPhase) + 0.018 * Math.sin(16 * phi + twistPhase);
+      const flute =
+        0.036 * Math.cos(10 * phi + twistPhase) +
+        0.015 * Math.sin(16 * phi + twistPhase);
       const rN = (baseRadius + flute) * 1.24;
-      const rB = (baseRadius + flute * 0.8) * 0.72;
+      const rB = (baseRadius + flute * 0.78) * 0.72;
 
       vert
         .copy(pt)
@@ -82,9 +95,7 @@ function buildIntroInfinitySculpture(isLight: boolean): THREE.BufferGeometry {
       positions.push(vert.x, vert.y, vert.z);
 
       col.copy(hue);
-      if (flute > 0) {
-        col.lerp(pearl, flute * 9.5);
-      }
+      if (flute > 0) col.lerp(pearl, flute * 10);
       colors.push(col.r, col.g, col.b);
     }
   }
@@ -131,59 +142,153 @@ interface FragmentSeed {
   color: THREE.Color;
 }
 
-const InfinityAssembly3DScene: React.FC<{ isLight: boolean; startMsRef: React.MutableRefObject<number> }> = ({
-  isLight,
-  startMsRef,
-}) => {
+interface DustSeed {
+  uOffset: number;
+  speed: number;
+  radius: number;
+  phase: number;
+  zAmp: number;
+}
+
+const DUST_VERTEX_SHADER = /* glsl */ `
+  uniform float uPixelRatio;
+  attribute float aSize;
+  attribute vec3 aColor;
+  varying vec3 vColor;
+  void main() {
+    vColor = aColor;
+    vec4 mvPos = modelViewMatrix * vec4(position, 1.0);
+    gl_PointSize = aSize * uPixelRatio * (180.0 / max(1.0, -mvPos.z));
+    gl_Position = projectionMatrix * mvPos;
+  }
+`;
+
+const DUST_FRAGMENT_SHADER = /* glsl */ `
+  uniform float uOpacity;
+  varying vec3 vColor;
+  void main() {
+    vec2 c = gl_PointCoord - vec2(0.5);
+    float d = length(c) * 2.0;
+    if (d > 1.0) discard;
+    float glow = exp(-d * d * 4.5);
+    gl_FragColor = vec4(vColor, glow * uOpacity);
+  }
+`;
+
+const InfinityAssembly3DScene: React.FC<{
+  isLight: boolean;
+  onMilestone: (phase: 'identity' | 'portrait' | 'handoff' | 'complete') => void;
+}> = ({ isLight, onMilestone }) => {
+  const startMsRef = useRef<number | null>(null);
+  const firedRef = useRef({ identity: false, portrait: false, handoff: false, complete: false });
   const instancedRef = useRef<THREE.InstancedMesh>(null);
   const sculptureGroupRef = useRef<THREE.Group>(null);
   const sculptureMatRef = useRef<THREE.MeshPhysicalMaterial>(null);
-  const pulseOrbRef = useRef<THREE.Mesh>(null);
-  const pulseHaloRef = useRef<THREE.Mesh>(null);
+  const gimbalARef = useRef<THREE.Mesh>(null);
+  const gimbalAMatRef = useRef<THREE.MeshBasicMaterial>(null);
+  const gimbalBRef = useRef<THREE.Mesh>(null);
+  const gimbalBMatRef = useRef<THREE.MeshBasicMaterial>(null);
+  const sparkARef = useRef<THREE.Mesh>(null);
+  const sparkAHaloRef = useRef<THREE.Mesh>(null);
+  const sparkBRef = useRef<THREE.Mesh>(null);
+  const sparkBHaloRef = useRef<THREE.Mesh>(null);
 
-  const { infinityGeo, infinityCurve, fragmentGeo, seeds, palette } = useMemo(() => {
+  const {
+    infinityGeo,
+    infinityCurve,
+    fragmentGeo,
+    seeds,
+    dustGeo,
+    dustPosAttr,
+    dustSeeds,
+    dustMat,
+  } = useMemo(() => {
     const pts: THREE.Vector3[] = [];
     for (let i = 0; i < 120; i++) {
       pts.push(sampleIntroInfinity((i / 120) * Math.PI * 2));
     }
     const curve = new THREE.CatmullRomCurve3(pts, true, 'catmullrom', 0.5);
     const geo = buildIntroInfinitySculpture(isLight);
-    const frag = new THREE.OctahedronGeometry(0.085, 0);
+    const frag = new THREE.OctahedronGeometry(0.082, 0);
 
-    const pal = [
-      new THREE.Color(isLight ? '#059669' : '#10B981'),
-      new THREE.Color(isLight ? '#0891B2' : '#22D3EE'),
-      new THREE.Color(isLight ? '#7C3AED' : '#A78BFA'),
-    ];
+    const pal = isLight
+      ? [
+          new THREE.Color('#059669'),
+          new THREE.Color('#2563EB'),
+          new THREE.Color('#0891B2'),
+          new THREE.Color('#7C3AED'),
+        ]
+      : [
+          new THREE.Color('#3B82F6'),
+          new THREE.Color('#22D3EE'),
+          new THREE.Color('#A78BFA'),
+          new THREE.Color('#E2E8F0'),
+        ];
 
     const list: FragmentSeed[] = Array.from({ length: FRAGMENT_COUNT }, (_, i) => {
       const goldenAngle = i * 2.3999632;
-      const rScatter = 3.2 + (i % 7) * 0.48;
+      const rScatter = 3.1 + (i % 7) * 0.45;
       const scatterPos = new THREE.Vector3(
-        Math.cos(goldenAngle) * rScatter * 1.35,
-        Math.sin(goldenAngle * 1.3) * rScatter * 0.85,
-        ((i % 9) - 4) * 0.65
+        Math.cos(goldenAngle) * rScatter * 1.32,
+        Math.sin(goldenAngle * 1.3) * rScatter * 0.82,
+        ((i % 9) - 4) * 0.62
       );
-
-      // Name horizon target band (Phase 5 Identity Formation)
       const normX = (i / (FRAGMENT_COUNT - 1)) * 2 - 1;
       const identityPos = new THREE.Vector3(
-        normX * 2.4 + Math.sin(i * 1.7) * 0.14,
-        0.52 + Math.cos(i * 2.1) * 0.16,
-        0.4
+        normX * 2.35 + Math.sin(i * 1.7) * 0.14,
+        0.5 + Math.cos(i * 2.1) * 0.16,
+        0.35
       );
-
       return {
         scatterPos,
         uOffset: i / FRAGMENT_COUNT,
-        radialAmp: 0.24 + (i % 5) * 0.08,
+        radialAmp: 0.22 + (i % 5) * 0.08,
         radialPhase: i * 0.63,
-        baseScale: 0.65 + (i % 4) * 0.24,
+        baseScale: 0.58 + (i % 4) * 0.22,
         identityPos,
         ringAngle: (i / FRAGMENT_COUNT) * Math.PI * 2,
-        rotSpeed: new THREE.Vector3(1.2 + (i % 3), 1.6 + (i % 4) * 0.4, 0.9),
+        rotSpeed: new THREE.Vector3(1.1 + (i % 3) * 0.7, 1.5 + (i % 4) * 0.35, 0.85),
         color: pal[i % pal.length],
       };
+    });
+
+    // Swirling holographic micro-starlight cloud
+    const dGeo = new THREE.BufferGeometry();
+    const dPositions = new Float32Array(DUST_COUNT * 3);
+    const dSizes = new Float32Array(DUST_COUNT);
+    const dColors = new Float32Array(DUST_COUNT * 3);
+    const dSeeds: DustSeed[] = [];
+
+    for (let i = 0; i < DUST_COUNT; i++) {
+      const c = pal[i % pal.length];
+      dColors[i * 3] = c.r;
+      dColors[i * 3 + 1] = c.g;
+      dColors[i * 3 + 2] = c.b;
+      dSizes[i] = 0.26 + (i % 5) * 0.11;
+      dSeeds.push({
+        uOffset: i / DUST_COUNT,
+        speed: 0.34 + (i % 4) * 0.08,
+        radius: 0.18 + (i % 7) * 0.075,
+        phase: i * 1.13,
+        zAmp: 0.18 + (i % 5) * 0.08,
+      });
+    }
+
+    const posAttr = new THREE.BufferAttribute(dPositions, 3);
+    dGeo.setAttribute('position', posAttr);
+    dGeo.setAttribute('aSize', new THREE.BufferAttribute(dSizes, 1));
+    dGeo.setAttribute('aColor', new THREE.BufferAttribute(dColors, 3));
+
+    const dMat = new THREE.ShaderMaterial({
+      vertexShader: DUST_VERTEX_SHADER,
+      fragmentShader: DUST_FRAGMENT_SHADER,
+      transparent: true,
+      depthWrite: false,
+      blending: isLight ? THREE.NormalBlending : THREE.AdditiveBlending,
+      uniforms: {
+        uPixelRatio: { value: Math.min(window.devicePixelRatio || 1, 2) },
+        uOpacity: { value: 0 },
+      },
     });
 
     return {
@@ -191,7 +296,10 @@ const InfinityAssembly3DScene: React.FC<{ isLight: boolean; startMsRef: React.Mu
       infinityCurve: curve,
       fragmentGeo: frag,
       seeds: list,
-      palette: pal,
+      dustGeo: dGeo,
+      dustPosAttr: posAttr,
+      dustSeeds: dSeeds,
+      dustMat: dMat,
     };
   }, [isLight]);
 
@@ -209,8 +317,10 @@ const InfinityAssembly3DScene: React.FC<{ isLight: boolean; startMsRef: React.Mu
     return () => {
       infinityGeo.dispose();
       fragmentGeo.dispose();
+      dustGeo.dispose();
+      dustMat.dispose();
     };
-  }, [infinityGeo, fragmentGeo]);
+  }, [infinityGeo, fragmentGeo, dustGeo, dustMat]);
 
   // Pre-allocated scratch helpers (zero per-frame GC allocations)
   const dummy = useMemo(() => new THREE.Object3D(), []);
@@ -221,106 +331,170 @@ const InfinityAssembly3DScene: React.FC<{ isLight: boolean; startMsRef: React.Mu
   const zAxis = useMemo(() => new THREE.Vector3(0, 0, 1), []);
   const lookTarget = useMemo(() => new THREE.Vector3(), []);
 
-  useFrame((state) => {
+  useFrame((state, delta) => {
+    // Anchor real-time clock on the FIRST rendered WebGL frame:
+    // - Zero skipped frames during shader compilation (starts strictly at t=0.00s)
+    // - Real wall-clock speed on 15fps–144fps GPUs (never slows down or gets cut off!)
+    if (startMsRef.current === null) {
+      startMsRef.current = performance.now();
+    }
     const elapsed = (performance.now() - startMsRef.current) / 1000;
+    const clampedDt = Math.min(delta, 0.05);
 
-    // Aspect-invariant framing ensures infinity fits cleanly inside 390px mobile AND 1440px desktop
+    // Fire React UI phase transitions strictly from this single timeline
+    const fired = firedRef.current;
+    if (elapsed >= T_IDENTITY && !fired.identity) {
+      fired.identity = true;
+      onMilestone('identity');
+    }
+    if (elapsed >= T_PORTRAIT && !fired.portrait) {
+      fired.portrait = true;
+      onMilestone('portrait');
+    }
+    if (elapsed >= T_HANDOFF && !fired.handoff) {
+      fired.handoff = true;
+      onMilestone('handoff');
+    }
+    if (elapsed >= T_COMPLETE && !fired.complete) {
+      fired.complete = true;
+      onMilestone('complete');
+    }
+
+    // Aspect-invariant damped framing with subtle cinematic dolly-in
     const aspect = state.size.width / Math.max(1, state.size.height);
-    const camZ = Math.max(5.8, 6.8 / (0.82 * 2 * 0.3443 * aspect));
-    state.camera.position.set(0, 0.12, camZ);
+    const baseCamZ = Math.max(6.2, 6.9 / (0.8 * 2 * 0.3443 * aspect));
+    const dolly = easeOutCubic(elapsed / 2.2) * 0.55;
+    const targetCamZ = baseCamZ - dolly;
+    state.camera.position.z = THREE.MathUtils.lerp(
+      state.camera.position.z,
+      targetCamZ,
+      1 - Math.exp(-8 * clampedDt)
+    );
+    state.camera.position.y = 0.08;
     state.camera.lookAt(0, 0, 0);
 
     // ------------------------------------------------------------------
-    // PHASES 3 & 4: Unified Sculpted Infinity Assembly & Fast 3D Rotation
+    // PHASES 3 & 4: Solid Sculpted Infinity + Holographic Gimbal Rings
     // ------------------------------------------------------------------
-    const assemblyIn = THREE.MathUtils.clamp((elapsed - 1.25) / 0.65, 0, 1);
-    const dissolveOut = THREE.MathUtils.clamp((elapsed - 2.95) / 0.45, 0, 1);
-    const solidAlpha = easeOutCubic(assemblyIn) * (1 - easeOutCubic(dissolveOut));
+    const assemblyIn = easeOutCubic((elapsed - T_LOCK_START) / T_LOCK_DUR);
+    const dissolveOut = easeOutCubic((elapsed - T_IDENTITY) / 0.56);
+    const solidAlpha = assemblyIn * (1 - dissolveOut);
 
-    // PHASE 4 (2.00s -> 2.90s): Rapid cinematic full ~360 rotation + tilt burst of COMPLETED sculpture
-    const rotProgress = THREE.MathUtils.clamp((elapsed - 2.0) / 0.9, 0, 1);
-    const rotEased = easeInOutQuart(rotProgress);
+    const rotP = THREE.MathUtils.clamp((elapsed - T_SPIN_START) / T_SPIN_DUR, 0, 1);
+    const rotEased = easeInOutQuart(rotP);
 
     if (sculptureGroupRef.current && sculptureMatRef.current) {
       sculptureGroupRef.current.visible = solidAlpha > 0.01;
-      const breathScale = 0.92 + easeOutCubic(assemblyIn) * 0.08;
-      sculptureGroupRef.current.scale.setScalar(breathScale * (1 - dissolveOut * 0.08));
-
-      // Single powerful rotational burst around Y axis with revealing X/Z tilt that settles square to camera
+      const breathScale = 0.88 + assemblyIn * 0.12 - dissolveOut * 0.06;
+      sculptureGroupRef.current.scale.setScalar(breathScale);
       sculptureGroupRef.current.rotation.y = rotEased * Math.PI * 2;
-      sculptureGroupRef.current.rotation.x = 0.08 + Math.sin(rotEased * Math.PI) * 0.36;
-      sculptureGroupRef.current.rotation.z = Math.sin(rotEased * Math.PI * 2) * 0.14;
-
+      sculptureGroupRef.current.rotation.x = 0.08 + Math.sin(rotEased * Math.PI) * 0.32;
+      sculptureGroupRef.current.rotation.z = Math.sin(rotEased * Math.PI * 2) * 0.12;
       sculptureMatRef.current.opacity = solidAlpha * 0.96;
     }
 
-    // Subtle energy pulse circling the assembled sculpture
-    const showOrb = elapsed > 1.55 && elapsed < 3.15;
-    if (pulseOrbRef.current && pulseHaloRef.current && sculptureGroupRef.current) {
-      pulseOrbRef.current.visible = showOrb;
-      pulseHaloRef.current.visible = showOrb;
-      if (showOrb) {
-        const orbT = ((elapsed - 1.55) * 0.68) % 1;
-        infinityCurve.getPointAt(orbT, pCurve);
-        // Transform orb coordinates along with rotating assembled infinity group
-        pCurve.applyEuler(sculptureGroupRef.current.rotation);
-        pCurve.multiplyScalar(sculptureGroupRef.current.scale.x);
-        pulseOrbRef.current.position.copy(pCurve);
-        pulseHaloRef.current.position.copy(pCurve);
-        pulseHaloRef.current.scale.setScalar(1 + Math.sin(elapsed * 8) * 0.14);
-      }
+    // Dual counter-rotating JARVIS gimbal rings around the locked sculpture
+    const ringShow = Math.sin(THREE.MathUtils.clamp((elapsed - 1.35) / 1.85, 0, 1) * Math.PI);
+    if (gimbalARef.current && gimbalAMatRef.current) {
+      gimbalARef.current.visible = ringShow > 0.01;
+      gimbalARef.current.scale.setScalar(0.84 + ringShow * 0.32);
+      gimbalARef.current.rotation.set(0.75 + elapsed * 0.45, elapsed * 0.55, 0.2);
+      gimbalAMatRef.current.opacity = ringShow * (isLight ? 0.24 : 0.42);
+    }
+    if (gimbalBRef.current && gimbalBMatRef.current) {
+      gimbalBRef.current.visible = ringShow > 0.01;
+      gimbalBRef.current.scale.setScalar(0.92 + ringShow * 0.28);
+      gimbalBRef.current.rotation.set(-0.62 - elapsed * 0.38, -elapsed * 0.42, 0.4);
+      gimbalBMatRef.current.opacity = ringShow * (isLight ? 0.18 : 0.32);
     }
 
+    // Paired luminous energy sparks racing along the completed infinity loop
+    const showSparks = elapsed > 1.25 && elapsed < 3.05;
+    const updateSpark = (
+      orb: THREE.Mesh | null,
+      halo: THREE.Mesh | null,
+      phaseOffset: number
+    ) => {
+      if (!orb || !halo || !sculptureGroupRef.current) return;
+      orb.visible = showSparks;
+      halo.visible = showSparks;
+      if (!showSparks) return;
+      const orbT = ((elapsed - 1.25) * 0.72 + phaseOffset) % 1;
+      infinityCurve.getPointAt(orbT, pCurve);
+      pCurve.applyEuler(sculptureGroupRef.current.rotation);
+      pCurve.multiplyScalar(sculptureGroupRef.current.scale.x);
+      orb.position.copy(pCurve);
+      halo.position.copy(pCurve);
+      halo.scale.setScalar(1 + Math.sin(elapsed * 9 + phaseOffset * 6) * 0.16);
+    };
+    updateSpark(sparkARef.current, sparkAHaloRef.current, 0);
+    updateSpark(sparkBRef.current, sparkBHaloRef.current, 0.5);
+
     // ------------------------------------------------------------------
-    // PHASES 1, 2, 3, 5 & 6: 96 3D Geometric Fragments Timeline
+    // Swirling Volumetric Starlight Dust Cloud
+    // ------------------------------------------------------------------
+    const dustFadeIn = easeOutCubic(elapsed / 0.55);
+    const dustFadeOut = 1 - easeOutCubic((elapsed - 3.35) / 0.75);
+    dustMat.uniforms.uOpacity.value = dustFadeIn * dustFadeOut * (isLight ? 0.52 : 0.85);
+
+    const dustArr = dustPosAttr.array as Float32Array;
+    for (let i = 0; i < DUST_COUNT; i++) {
+      const ds = dustSeeds[i];
+      const u = (ds.uOffset + elapsed * ds.speed) % 1;
+      infinityCurve.getPointAt(u, pCurve);
+      infinityCurve.getTangentAt(u, pTan);
+      pNorm.crossVectors(pTan, zAxis).normalize();
+
+      const sw = ds.radius * (1.25 - assemblyIn * 0.45 + dissolveOut * 0.8);
+      const ang = ds.phase + elapsed * 3.1;
+      dustArr[i * 3] = pCurve.x + pNorm.x * Math.cos(ang) * sw;
+      dustArr[i * 3 + 1] = pCurve.y + pNorm.y * Math.cos(ang) * sw;
+      dustArr[i * 3 + 2] = pCurve.z + Math.sin(ang) * ds.zAmp;
+    }
+    dustPosAttr.needsUpdate = true;
+
+    // ------------------------------------------------------------------
+    // 128 3D Geometric Fragments (Scatter -> Flow -> Solid -> Name -> Portrait Ring)
     // ------------------------------------------------------------------
     if (!instancedRef.current) return;
 
-    // Scatter -> Infinity Flow -> Combine into Solid -> Re-emit into BALAMURUGAN S -> Portrait Halo Ring
-    const flowMix = easeOutCubic((elapsed - 0.35) / 0.85); // 0 scatter -> 1 infinity stream
-    const lockIntoSolid = easeInOutQuart((elapsed - 1.25) / 0.65); // shrinks into solid infinity
-    const emitToName = easeOutCubic((elapsed - 2.92) / 0.62); // lifts into BALAMURUGAN S
-    const convergeToRing = easeInOutQuart((elapsed - 3.5) / 0.62); // sweeps onto portrait circle
-    const finalFade = 1 - THREE.MathUtils.clamp((elapsed - 4.05) / 0.38, 0, 1);
+    const flowMix = easeOutCubic((elapsed - T_FLOW_START) / T_FLOW_DUR);
+    const lockIntoSolid = easeInOutQuart((elapsed - T_LOCK_START) / T_LOCK_DUR);
+    const emitToName = easeOutCubic((elapsed - T_IDENTITY) / 0.58);
+    const convergeToRing = easeInOutQuart((elapsed - T_PORTRAIT) / 0.62);
+    const finalFade = 1 - easeOutCubic((elapsed - 3.68) / 0.52);
 
-    // Responsive ring anchor below BALAMURUGAN S text
     const ringCenterY = -0.34;
-    const ringRadius = aspect < 1 ? 0.95 : 1.08;
+    const ringRadius = aspect < 1 ? 0.96 : 1.1;
 
     for (let i = 0; i < FRAGMENT_COUNT; i++) {
       const s = seeds[i];
-
-      // Trajectory around 3D infinity curve
       const streamT = (s.uOffset + elapsed * (0.48 + flowMix * 0.28)) % 1;
       infinityCurve.getPointAt(streamT, pCurve);
       infinityCurve.getTangentAt(streamT, pTan);
       pNorm.crossVectors(pTan, zAxis).normalize();
 
-      const swirl = s.radialAmp * (1 - lockIntoSolid) * 0.85;
-      pCurve.addScaledVector(pNorm, Math.cos(s.radialPhase + elapsed * 3.5) * swirl);
-      pCurve.z += Math.sin(s.radialPhase + elapsed * 3.5) * swirl * 0.7;
+      const swirl = s.radialAmp * (1 - lockIntoSolid) * 0.88;
+      pCurve.addScaledVector(pNorm, Math.cos(s.radialPhase + elapsed * 3.4) * swirl);
+      pCurve.z += Math.sin(s.radialPhase + elapsed * 3.4) * swirl * 0.72;
 
-      // Blend scatter -> infinity path
       dummy.position.lerpVectors(s.scatterPos, pCurve, flowMix);
 
-      // Phase 5: Lift outward smoothly from assembled infinity into BALAMURUGAN S horizon
       if (emitToName > 0) {
         dummy.position.lerp(s.identityPos, emitToName);
       }
 
-      // Phase 6: Pull cleanly onto circular portrait perimeter
       if (convergeToRing > 0) {
-        const ang = s.ringAngle + elapsed * 0.9;
+        const ang = s.ringAngle + elapsed * 0.95;
         pRing.set(
           Math.cos(ang) * ringRadius,
           ringCenterY + Math.sin(ang) * ringRadius,
-          0.45
+          0.42
         );
         dummy.position.lerp(pRing, convergeToRing);
       }
 
-      // Orientation: aligns streak cleanly with curve velocity during Phase 2 Flow!
-      if (flowMix > 0.15 && emitToName < 0.15) {
+      if (flowMix > 0.12 && emitToName < 0.15) {
         lookTarget.copy(dummy.position).add(pTan);
         dummy.lookAt(lookTarget);
       } else {
@@ -331,64 +505,92 @@ const InfinityAssembly3DScene: React.FC<{ isLight: boolean; startMsRef: React.Mu
         );
       }
 
-      // Elongate shards subtly during high-velocity Infinity Flow, hide cleanly during Phase 4 solid rotation,
-      // then re-emerge in Phase 5 -> fade after locking onto portrait ring in Phase 6
+      // Smooth fade-in/out around solid infinity lock
       let scaleVal = s.baseScale;
-      if (elapsed >= 1.75 && elapsed < 2.92) {
-        scaleVal *= Math.max(0, 1 - (elapsed - 1.75) / 0.25);
-      } else if (elapsed >= 2.92 && elapsed < 3.15) {
-        scaleVal *= (elapsed - 2.92) / 0.23;
+      if (elapsed >= 1.55 && elapsed < T_IDENTITY) {
+        scaleVal *= Math.max(0, 1 - (elapsed - 1.55) / 0.26);
+      } else if (elapsed >= T_IDENTITY && elapsed < T_IDENTITY + 0.24) {
+        scaleVal *= easeOutCubic((elapsed - T_IDENTITY) / 0.24);
       }
       scaleVal *= finalFade;
 
-      const stretchZ = 1 + flowMix * (1 - lockIntoSolid) * 2.2 * (emitToName > 0 ? 0 : 1);
+      const stretchZ = 1 + flowMix * (1 - lockIntoSolid) * 2.15 * (emitToName > 0 ? 0 : 1);
       dummy.scale.set(scaleVal, scaleVal, scaleVal * stretchZ);
-
       dummy.updateMatrix();
       instancedRef.current.setMatrixAt(i, dummy.matrix);
     }
 
     instancedRef.current.instanceMatrix.needsUpdate = true;
-    void palette;
   });
 
   return (
     <group>
-      {/* Dynamic 96 3D Geometric Fragments (Phases 1, 2, 5, 6) */}
+      {/* Swirling Micro-Starlight Dust Cloud */}
+      <points geometry={dustGeo} material={dustMat} />
+
+      {/* 128 3D Geometric Fragments */}
       <instancedMesh ref={instancedRef} args={[fragmentGeo, undefined, FRAGMENT_COUNT]}>
         <meshStandardMaterial
-          roughness={0.18}
-          metalness={0.45}
-          emissive={isLight ? '#059669' : '#10B981'}
-          emissiveIntensity={0.35}
+          roughness={0.16}
+          metalness={0.5}
+          emissive={isLight ? '#059669' : '#3B82F6'}
+          emissiveIntensity={isLight ? 0.28 : 0.48}
         />
       </instancedMesh>
 
-      {/* Assembled Unified Glassy 3D Infinity Sculpture (Phase 3 & Phase 4 Fast Rotation) */}
+      {/* Assembled Unified Glassy 3D Infinity Sculpture */}
       <group ref={sculptureGroupRef} visible={false}>
         <mesh geometry={infinityGeo}>
           <meshPhysicalMaterial
             ref={sculptureMatRef}
             vertexColors
-            roughness={isLight ? 0.18 : 0.2}
-            metalness={isLight ? 0.2 : 0.32}
+            roughness={isLight ? 0.16 : 0.14}
+            metalness={isLight ? 0.22 : 0.45}
             clearcoat={1}
-            clearcoatRoughness={0.1}
-            reflectivity={0.92}
+            clearcoatRoughness={0.08}
+            reflectivity={0.95}
             transparent
             opacity={0}
           />
         </mesh>
       </group>
 
-      {/* Luminous Travelling Energy Spark on Completed Infinity Loop */}
-      <mesh ref={pulseOrbRef} visible={false}>
-        <sphereGeometry args={[0.13, 14, 14]} />
+      {/* Dual Counter-Rotating Holographic Gimbal Rings */}
+      <mesh ref={gimbalARef} visible={false}>
+        <torusGeometry args={[2.35, 0.012, 10, 96]} />
+        <meshBasicMaterial
+          ref={gimbalAMatRef}
+          color={isLight ? '#059669' : '#22D3EE'}
+          transparent
+          opacity={0}
+        />
+      </mesh>
+      <mesh ref={gimbalBRef} visible={false}>
+        <torusGeometry args={[2.68, 0.0085, 10, 96]} />
+        <meshBasicMaterial
+          ref={gimbalBMatRef}
+          color={isLight ? '#7C3AED' : '#A78BFA'}
+          transparent
+          opacity={0}
+        />
+      </mesh>
+
+      {/* Paired Luminous Travelling Energy Sparks */}
+      <mesh ref={sparkARef} visible={false}>
+        <sphereGeometry args={[0.12, 14, 14]} />
         <meshBasicMaterial color={isLight ? '#0891B2' : '#22D3EE'} />
       </mesh>
-      <mesh ref={pulseHaloRef} visible={false}>
-        <sphereGeometry args={[0.3, 12, 12]} />
-        <meshBasicMaterial color={isLight ? '#059669' : '#10B981'} transparent opacity={0.28} />
+      <mesh ref={sparkAHaloRef} visible={false}>
+        <sphereGeometry args={[0.28, 12, 12]} />
+        <meshBasicMaterial color={isLight ? '#059669' : '#3B82F6'} transparent opacity={0.28} />
+      </mesh>
+      <mesh ref={sparkBRef} visible={false}>
+        <sphereGeometry args={[0.1, 14, 14]} />
+        <meshBasicMaterial color={isLight ? '#7C3AED' : '#A78BFA'} />
+      </mesh>
+      <mesh ref={sparkBHaloRef} visible={false}>
+        <sphereGeometry args={[0.24, 12, 12]} />
+        <meshBasicMaterial color={isLight ? '#2563EB' : '#E2E8F0'} transparent opacity={0.22} />
       </mesh>
     </group>
   );
@@ -415,98 +617,100 @@ export const SwarmIntro: React.FC<SwarmIntroProps> = ({ active, onComplete }) =>
   const { isLight } = useTheme();
   const { prefersReducedMotion } = usePhysics();
   const [phase, setPhase] = useState<'infinity' | 'identity' | 'portrait' | 'handoff'>('infinity');
-  const startMsRef = useRef<number>(performance.now());
+  const completedRef = useRef(false);
+
+  const handleMilestone = React.useCallback(
+    (next: 'identity' | 'portrait' | 'handoff' | 'complete') => {
+      if (next === 'complete') {
+        if (!completedRef.current) {
+          completedRef.current = true;
+          onComplete();
+        }
+        return;
+      }
+      setPhase(next);
+    },
+    [onComplete]
+  );
 
   useEffect(() => {
     if (!active) {
       setPhase('infinity');
+      completedRef.current = false;
       return;
     }
 
     if (prefersReducedMotion) {
+      completedRef.current = true;
       onComplete();
       return;
     }
 
-    startMsRef.current = performance.now();
+    completedRef.current = false;
     setPhase('infinity');
 
-    // Phase 5 (2.92s): Infinity settles & releases fragments into BALAMURUGAN S identity
-    const idTimer = window.setTimeout(() => {
-      setPhase('identity');
-    }, 2920);
-
-    // Phase 6 (3.55s): Converging particles reveal portrait aperture with shared layoutId
-    const portraitTimer = window.setTimeout(() => {
-      setPhase('portrait');
-    }, 3550);
-
-    // Phase 7 prelude (4.18s): Typography recedes gently ahead of Hero handoff
-    const handoffTimer = window.setTimeout(() => {
-      setPhase('handoff');
-    }, 4180);
-
-    // Phase 7 (4.48s): Seamless layoutId="hero-portrait" transfer to Hero
-    const completeTimer = window.setTimeout(() => {
-      onComplete();
-    }, 4480);
+    // Safety fallback ONLY if WebGL context fails to mount/render at all
+    const safetyTimer = window.setTimeout(() => {
+      if (!completedRef.current) {
+        completedRef.current = true;
+        onComplete();
+      }
+    }, 8500);
 
     return () => {
-      window.clearTimeout(idTimer);
-      window.clearTimeout(portraitTimer);
-      window.clearTimeout(handoffTimer);
-      window.clearTimeout(completeTimer);
+      window.clearTimeout(safetyTimer);
     };
   }, [active, prefersReducedMotion, onComplete]);
 
   return (
     <>
-      {/* Dissolving Canvas Curtain */}
       <AnimatePresence>
-        {active && (
+        {active && !prefersReducedMotion && (
           <motion.div
             key="swarm-curtain"
             initial={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            transition={{ duration: 0.45, ease: EMPHASIZED_EASE }}
+            transition={{ duration: 0.55, ease: EMPHASIZED_EASE }}
             aria-hidden="true"
             className="pointer-events-none fixed inset-0 z-50 bg-[var(--bg-canvas)] bg-architectural-dots"
           />
         )}
       </AnimatePresence>
 
-      {/* Active 7-Phase Infinity Particle Assembly Stage */}
       {active && !prefersReducedMotion && (
         <div
           role="region"
           aria-label="Portfolio Infinity Assembly Introduction"
           data-testid="swarm-intro"
-          className="pointer-events-none fixed inset-0 z-50 flex flex-col items-center justify-center px-4"
+          className="pointer-events-none fixed inset-0 z-50 flex flex-col items-center justify-center px-4 py-8"
         >
-          {/* Full-Viewport Three.js Infinity Assembly & Fast Rotation Layer */}
           <div className="pointer-events-none fixed inset-0 z-0">
             <IntroWebGLBoundary fallback={null}>
               <Canvas
                 dpr={[1, 1.75]}
-                camera={{ position: [0, 0.12, 6.2], fov: 38 }}
+                camera={{ position: [0, 0.08, 8.4], fov: 38 }}
                 gl={{ antialias: true, alpha: true, powerPreference: 'high-performance' }}
               >
-                <ambientLight intensity={isLight ? 1.1 : 0.78} />
-                <directionalLight position={[4, 6, 5]} intensity={1.7} color="#FFFFFF" />
-                <directionalLight position={[-4, -2, -3]} intensity={0.75} color={isLight ? '#A7F3D0' : '#059669'} />
-                <pointLight position={[-3, 1.5, 3]} intensity={9} color={isLight ? '#059669' : '#10B981'} />
+                <ambientLight intensity={isLight ? 1.15 : 0.78} />
+                <directionalLight position={[4, 6, 5]} intensity={1.85} color="#FFFFFF" />
+                <directionalLight
+                  position={[-4, -2, -3]}
+                  intensity={0.8}
+                  color={isLight ? '#A7F3D0' : '#3B82F6'}
+                />
+                <pointLight position={[-3, 1.5, 3]} intensity={9} color={isLight ? '#059669' : '#3B82F6'} />
                 <pointLight position={[0, -1.5, 3]} intensity={8} color={isLight ? '#0891B2' : '#22D3EE'} />
                 <pointLight position={[3, 1.5, 3]} intensity={9} color={isLight ? '#7C3AED' : '#A78BFA'} />
-                <InfinityAssembly3DScene isLight={isLight} startMsRef={startMsRef} />
+                <InfinityAssembly3DScene isLight={isLight} onMilestone={handleMilestone} />
               </Canvas>
             </IntroWebGLBoundary>
           </div>
 
-          {/* Phase 5: BALAMURUGAN S Identity Typography */}
+          {/* Identity Lockup */}
           {(phase === 'identity' || phase === 'portrait' || phase === 'handoff') && (
             <motion.div
               animate={phase === 'handoff' ? { opacity: 0, y: -10 } : { opacity: 1, y: 0 }}
-              transition={{ duration: 0.28, ease: EMPHASIZED_EASE }}
+              transition={{ duration: 0.32, ease: EMPHASIZED_EASE }}
               data-testid="intro-identity-block"
               className="relative z-10 flex flex-col items-center"
             >
@@ -517,9 +721,9 @@ export const SwarmIntro: React.FC<SwarmIntroProps> = ({ active, onComplete }) =>
                     initial={{ opacity: 0, y: 12 }}
                     animate={{ opacity: 1, y: 0 }}
                     transition={{
-                      duration: 0.32,
+                      duration: 0.3,
                       ease: EMPHASIZED_EASE,
-                      delay: idx * 0.024,
+                      delay: idx * 0.02,
                     }}
                     className={char === ' ' ? 'w-3 sm:w-4' : ''}
                   >
@@ -531,7 +735,7 @@ export const SwarmIntro: React.FC<SwarmIntroProps> = ({ active, onComplete }) =>
               <motion.div
                 initial={{ opacity: 0, y: 6 }}
                 animate={{ opacity: 1, y: 0 }}
-                transition={{ duration: 0.34, ease: EMPHASIZED_EASE, delay: 0.28 }}
+                transition={{ duration: 0.32, ease: EMPHASIZED_EASE, delay: 0.2 }}
                 className="mt-2 font-mono text-[11px] font-medium tracking-widest text-[var(--text-secondary)] uppercase"
               >
                 ASPIRING SOFTWARE ENGINEER • BALAMURUGAN.S
@@ -539,7 +743,7 @@ export const SwarmIntro: React.FC<SwarmIntroProps> = ({ active, onComplete }) =>
             </motion.div>
           )}
 
-          {/* Phase 6: 3D Portrait Reveal with Shared layoutId="hero-portrait" */}
+          {/* Shared layoutId Portrait Aperture */}
           <div
             style={{ perspective: 950 }}
             className="relative z-10 mt-7 flex h-40 w-40 items-center justify-center sm:h-44 sm:w-44"
@@ -547,14 +751,9 @@ export const SwarmIntro: React.FC<SwarmIntroProps> = ({ active, onComplete }) =>
             {(phase === 'portrait' || phase === 'handoff') && (
               <motion.div
                 layoutId="hero-portrait"
-                initial={{ scale: 0.78, opacity: 0 }}
+                initial={{ scale: 0.82, opacity: 0 }}
                 animate={{ scale: 1, opacity: 1 }}
-                transition={{
-                  type: 'spring',
-                  stiffness: 320,
-                  damping: 29,
-                  mass: 0.85,
-                }}
+                transition={PANEL_SPRING}
                 className="relative h-full w-full overflow-hidden rounded-full p-[3.5px] shadow-2xl"
               >
                 <div

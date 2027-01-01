@@ -4,60 +4,69 @@ import * as THREE from 'three';
 import { usePhysics } from '../context/PhysicsContext';
 import { useTheme } from '../context/ThemeContext';
 import { useLivingCurrent } from '../context/LivingCurrentContext';
+import { useWebGLInView } from '../lib/useWebGLInView';
 
-interface NeuralNodeDef {
-  id: number;
-  pos: [number, number, number];
-  isEmerald: boolean;
-  depthFactor: number;
-  baseScale: number;
-}
+const PARTICLE_COUNT = 380;
 
-interface SynapseEdge {
-  a: number;
-  b: number;
-  isEmerald: boolean;
-}
+const HALO_VERTEX_SHADER = /* glsl */ `
+  uniform float uTime;
+  uniform float uPixelRatio;
+  uniform float uActivated;
+  attribute float aRadius;
+  attribute float aAngle;
+  attribute float aYOffset;
+  attribute float aSize;
+  attribute vec3 aColor;
+  varying vec3 vColor;
+  varying float vFade;
 
-function generateOrderedNodes(): NeuralNodeDef[] {
-  const nodes: NeuralNodeDef[] = [];
-  const goldenAngle = Math.PI * (3 - Math.sqrt(5));
-  const total = 20;
+  void main() {
+    vColor = aColor;
+    float spin = aAngle + uTime * (0.085 + (1.0 / max(1.2, aRadius)) * 0.045);
+    float breath = sin(uTime * 0.8 + aAngle * 2.0) * 0.065;
+    float r = aRadius + breath + uActivated * 0.14;
 
-  for (let i = 0; i < total; i++) {
-    const t = i / (total - 1);
-    const y = (1 - t * 2) * 1.45;
-    const angle = goldenAngle * i;
-    const ringRadius = 2.35 + (i % 3) * 0.42;
-    const x = Math.cos(angle) * ringRadius * 1.32;
-    const z = Math.sin(angle) * ringRadius * 0.72 - 0.35;
-    const depthFactor = THREE.MathUtils.clamp((z + 2.2) / 3.2, 0.35, 1.0);
+    vec3 pos = vec3(
+      cos(spin) * r * 1.18,
+      sin(spin * 2.0 + uTime * 0.25) * 0.28 + aYOffset,
+      sin(spin) * r * 0.62 - 0.25
+    );
 
-    nodes.push({
-      id: i,
-      pos: [x, y, z],
-      isEmerald: i % 2 === 0,
-      depthFactor,
-      baseScale: 0.72 + depthFactor * 0.52,
-    });
+    vec4 mvPos = modelViewMatrix * vec4(pos, 1.0);
+    gl_PointSize = aSize * uPixelRatio * (185.0 / max(1.0, -mvPos.z));
+    gl_Position = projectionMatrix * mvPos;
+
+    // Gentle front/back atmospheric depth fade
+    vFade = smoothstep(-2.4, 1.2, pos.z);
   }
-  return nodes;
-}
+`;
 
-interface NeuralSceneProps {
+const HALO_FRAGMENT_SHADER = /* glsl */ `
+  uniform float uPresence;
+  uniform float uIsLight;
+  varying vec3 vColor;
+  varying float vFade;
+
+  void main() {
+    vec2 c = gl_PointCoord - vec2(0.5);
+    float d = length(c) * 2.0;
+    if (d > 1.0) discard;
+    float core = exp(-d * d * 5.2);
+    float alpha = core * mix(0.28, 0.88, vFade) * uPresence * mix(0.92, 0.65, uIsLight);
+    gl_FragColor = vec4(vColor, alpha);
+  }
+`;
+
+interface OrbitalHaloSceneProps {
   pointerRef: React.MutableRefObject<{ x: number; y: number; inside: boolean }>;
-  hoveredNode: number | null;
-  onHoverNode: (id: number | null) => void;
   reducedMotion: boolean;
   isLight: boolean;
   introActivated: boolean;
   depthDim: boolean;
 }
 
-const NeuralScene: React.FC<NeuralSceneProps> = ({
+const OrbitalHaloScene: React.FC<OrbitalHaloSceneProps> = ({
   pointerRef,
-  hoveredNode,
-  onHoverNode,
   reducedMotion,
   isLight,
   introActivated,
@@ -65,260 +74,181 @@ const NeuralScene: React.FC<NeuralSceneProps> = ({
 }) => {
   const { getStageActivation } = useLivingCurrent();
   const groupRef = useRef<THREE.Group>(null);
-  const pulseRefs = useRef<Array<THREE.Mesh | null>>([]);
-  const nodeMeshRefs = useRef<Array<THREE.Mesh | null>>([]);
-  const nodeMatRefs = useRef<Array<THREE.MeshStandardMaterial | null>>([]);
-  const haloMeshRefs = useRef<Array<THREE.Mesh | null>>([]);
-  const haloMatRefs = useRef<Array<THREE.MeshBasicMaterial | null>>([]);
-  const velocityRef = useRef({ x: 0.04, y: 0.12 });
+  const ring1Ref = useRef<THREE.Mesh>(null);
+  const ring2Ref = useRef<THREE.Mesh>(null);
+  const ring3Ref = useRef<THREE.Mesh>(null);
+  const activatedSmooth = useRef(0);
 
-  const nodes = useMemo(() => generateOrderedNodes(), []);
+  const palette = useMemo(
+    () =>
+      isLight
+        ? [
+            new THREE.Color('#059669'),
+            new THREE.Color('#2563EB'),
+            new THREE.Color('#0891B2'),
+            new THREE.Color('#7C3AED'),
+          ]
+        : [
+            new THREE.Color('#E2E8F0'),
+            new THREE.Color('#3B82F6'),
+            new THREE.Color('#22D3EE'),
+            new THREE.Color('#A78BFA'),
+          ],
+    [isLight]
+  );
 
-  const emeraldColor = isLight ? '#059669' : '#10B981';
-  const cyanColor = isLight ? '#0891B2' : '#22D3EE';
-  const emeraldThree = useMemo(() => new THREE.Color(emeraldColor), [emeraldColor]);
-  const cyanThree = useMemo(() => new THREE.Color(cyanColor), [cyanColor]);
+  // Outer toroidal particle halo — leaves center completely clean behind portrait
+  const particleGeo = useMemo(() => {
+    const geo = new THREE.BufferGeometry();
+    const positions = new Float32Array(PARTICLE_COUNT * 3); // placeholder for bounding sphere
+    const radii = new Float32Array(PARTICLE_COUNT);
+    const angles = new Float32Array(PARTICLE_COUNT);
+    const yOffsets = new Float32Array(PARTICLE_COUNT);
+    const sizes = new Float32Array(PARTICLE_COUNT);
+    const colors = new Float32Array(PARTICLE_COUNT * 3);
 
-  const edges = useMemo<SynapseEdge[]>(() => {
-    const result: SynapseEdge[] = [];
-    for (let i = 0; i < nodes.length; i++) {
-      for (let j = i + 1; j < nodes.length; j++) {
-        const dx = nodes[i].pos[0] - nodes[j].pos[0];
-        const dy = nodes[i].pos[1] - nodes[j].pos[1];
-        const dz = nodes[i].pos[2] - nodes[j].pos[2];
-        const dist = Math.hypot(dx, dy, dz);
-        if (dist < 2.25) {
-          result.push({
-            a: i,
-            b: j,
-            isEmerald: nodes[i].isEmerald,
-          });
-        }
-      }
+    for (let i = 0; i < PARTICLE_COUNT; i++) {
+      // Distribute cleanly in outer bands [1.85 .. 3.45] with zero clutter behind portrait
+      const band = i % 3;
+      const r =
+        band === 0
+          ? 1.9 + Math.random() * 0.45
+          : band === 1
+          ? 2.45 + Math.random() * 0.5
+          : 2.95 + Math.random() * 0.55;
+      const ang = (i / PARTICLE_COUNT) * Math.PI * 2 + Math.random() * 0.3;
+      const yOff = (Math.random() - 0.5) * 0.72;
+      const col = palette[i % palette.length];
+
+      radii[i] = r;
+      angles[i] = ang;
+      yOffsets[i] = yOff;
+      sizes[i] = (i % 7 === 0 ? 0.36 : 0.16 + Math.random() * 0.12);
+      colors[i * 3] = col.r;
+      colors[i * 3 + 1] = col.g;
+      colors[i * 3 + 2] = col.b;
     }
-    return result;
-  }, [nodes]);
 
-  const connectedToHovered = useMemo(() => {
-    const set = new Set<number>();
-    if (hoveredNode === null) return set;
-    set.add(hoveredNode);
-    edges.forEach((e) => {
-      if (e.a === hoveredNode) set.add(e.b);
-      if (e.b === hoveredNode) set.add(e.a);
-    });
-    return set;
-  }, [hoveredNode, edges]);
+    geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+    geo.setAttribute('aRadius', new THREE.BufferAttribute(radii, 1));
+    geo.setAttribute('aAngle', new THREE.BufferAttribute(angles, 1));
+    geo.setAttribute('aYOffset', new THREE.BufferAttribute(yOffsets, 1));
+    geo.setAttribute('aSize', new THREE.BufferAttribute(sizes, 1));
+    geo.setAttribute('aColor', new THREE.BufferAttribute(colors, 3));
+    return geo;
+  }, [palette]);
 
-  const pulseEdges = useMemo(() => edges.slice(0, 14), [edges]);
-
-  const edgeObjects = useMemo(() => {
-    return edges.map((edge) => {
-      const geo = new THREE.BufferGeometry().setFromPoints([
-        new THREE.Vector3(...nodes[edge.a].pos),
-        new THREE.Vector3(...nodes[edge.b].pos),
-      ]);
-      const mat = new THREE.LineBasicMaterial({
-        color: edge.isEmerald ? emeraldColor : cyanColor,
+  const particleMat = useMemo(
+    () =>
+      new THREE.ShaderMaterial({
+        vertexShader: HALO_VERTEX_SHADER,
+        fragmentShader: HALO_FRAGMENT_SHADER,
         transparent: true,
-        opacity: 0.32,
-      });
-      return new THREE.Line(geo, mat);
-    });
-  }, [edges, nodes, emeraldColor, cyanColor]);
+        depthWrite: false,
+        blending: isLight ? THREE.NormalBlending : THREE.AdditiveBlending,
+        uniforms: {
+          uTime: { value: 0 },
+          uPixelRatio: { value: Math.min(window.devicePixelRatio || 1, 2) },
+          uActivated: { value: 0 },
+          uPresence: { value: 1 },
+          uIsLight: { value: isLight ? 1 : 0 },
+        },
+      }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    []
+  );
+
+  useEffect(() => {
+    particleMat.uniforms.uIsLight.value = isLight ? 1 : 0;
+    particleMat.blending = isLight ? THREE.NormalBlending : THREE.AdditiveBlending;
+    particleMat.needsUpdate = true;
+  }, [isLight, particleMat]);
 
   useEffect(() => {
     return () => {
-      edgeObjects.forEach((line) => {
-        line.geometry.dispose();
-        (line.material as THREE.Material).dispose();
-      });
+      particleGeo.dispose();
+      particleMat.dispose();
     };
-  }, [edgeObjects]);
+  }, [particleGeo, particleMat]);
 
   useFrame((state, delta) => {
     const dt = Math.min(delta, 0.05);
+    const t = state.clock.elapsedTime;
+    const damp = 1 - Math.exp(-3.6 * dt);
+    const heroPresence = (0.5 + getStageActivation('top') * 0.5) * (depthDim ? 0.35 : 1);
+
+    activatedSmooth.current = THREE.MathUtils.lerp(
+      activatedSmooth.current,
+      introActivated ? 1 : 0,
+      damp
+    );
+
+    particleMat.uniforms.uTime.value = reducedMotion ? 0 : t;
+    particleMat.uniforms.uActivated.value = activatedSmooth.current;
+    particleMat.uniforms.uPresence.value = heroPresence;
+
     if (!groupRef.current) return;
 
     if (!reducedMotion) {
-      // Smooth Living Current presence weighting + calm depth fade during Thought in Depth
-      const heroPresence = (0.42 + getStageActivation('top') * 0.58) * (depthDim ? 0.36 : 1);
-
-      const targetVelY = pointerRef.current.inside
-        ? 0.08 + pointerRef.current.x * 0.34
-        : 0.1;
-      const targetVelX = pointerRef.current.inside ? -pointerRef.current.y * 0.18 : 0.02;
-
-      const damping = 1 - Math.exp(-3.4 * dt);
-      velocityRef.current.x = THREE.MathUtils.lerp(velocityRef.current.x, targetVelX, damping);
-      velocityRef.current.y = THREE.MathUtils.lerp(velocityRef.current.y, targetVelY, damping);
-
-      groupRef.current.rotation.y += velocityRef.current.y * dt;
+      const targetRotY = pointerRef.current.inside ? pointerRef.current.x * 0.28 : 0;
+      const targetRotX = pointerRef.current.inside ? -pointerRef.current.y * 0.16 : 0;
+      groupRef.current.rotation.y = THREE.MathUtils.lerp(
+        groupRef.current.rotation.y,
+        targetRotY,
+        damp
+      );
       groupRef.current.rotation.x = THREE.MathUtils.lerp(
         groupRef.current.rotation.x,
-        velocityRef.current.x * 0.26,
-        damping
+        targetRotX,
+        damp
+      );
+      groupRef.current.position.z = THREE.MathUtils.lerp(
+        groupRef.current.position.z,
+        depthDim ? -0.55 : 0,
+        damp
       );
 
-      // Pull network subtly further in Z when Thought in Depth opens foreground/mid planes
-      const targetZ = depthDim ? -0.55 : 0;
-      groupRef.current.position.z = THREE.MathUtils.lerp(groupRef.current.position.z, targetZ, damping);
-
-      const targetCamX = pointerRef.current.inside ? pointerRef.current.x * 0.35 : 0;
-      const targetCamY = pointerRef.current.inside ? pointerRef.current.y * 0.22 : 0;
-      state.camera.position.x = THREE.MathUtils.lerp(state.camera.position.x, targetCamX, damping);
-      state.camera.position.y = THREE.MathUtils.lerp(state.camera.position.y, targetCamY, damping);
-      state.camera.lookAt(0, 0, 0);
-
-      edges.forEach((edge, idx) => {
-        const mat = edgeObjects[idx].material as THREE.LineBasicMaterial;
-        const isHoveredEdge =
-          hoveredNode !== null && (edge.a === hoveredNode || edge.b === hoveredNode);
-
-        mat.color.lerp(edge.isEmerald ? emeraldThree : cyanThree, damping);
-        const targetOpacity =
-          (isHoveredEdge
-            ? 0.88
-            : introActivated
-              ? 0.54
-              : hoveredNode !== null
-                ? 0.14
-                : isLight
-                  ? 0.32
-                  : 0.3) * heroPresence;
-        mat.opacity = THREE.MathUtils.lerp(mat.opacity, targetOpacity, damping * 1.4);
-      });
-
-      nodes.forEach((node, idx) => {
-        const mat = nodeMatRefs.current[idx];
-        const halo = haloMatRefs.current[idx];
-        const nodeMesh = nodeMeshRefs.current[idx];
-        const haloMesh = haloMeshRefs.current[idx];
-        if (!mat || !nodeMesh || !haloMesh) return;
-
-        const isActiveGroup =
-          introActivated || hoveredNode === node.id || connectedToHovered.has(node.id);
-        const isHov = hoveredNode === node.id;
-        const targetEmissive =
-          (isHov ? 0.95 : introActivated ? 0.78 : 0.32 + node.depthFactor * 0.26) * heroPresence;
-        const targetOpacity = (0.52 + node.depthFactor * 0.45) * heroPresence;
-        const targetScale =
-          isHov
-            ? node.baseScale * 1.42
-            : isActiveGroup
-              ? node.baseScale * 1.15
-              : node.baseScale;
-
-        mat.emissiveIntensity = THREE.MathUtils.lerp(mat.emissiveIntensity, targetEmissive, damping);
-        mat.opacity = THREE.MathUtils.lerp(mat.opacity, targetOpacity, damping);
-        const curScale = THREE.MathUtils.lerp(nodeMesh.scale.x, targetScale, damping * 1.4);
-        nodeMesh.scale.setScalar(curScale);
-        haloMesh.scale.setScalar(curScale * (isHov ? 1.7 : 1.55));
-        if (halo) {
-          halo.opacity = THREE.MathUtils.lerp(
-            halo.opacity,
-            (isHov ? 0.26 : 0.11) * heroPresence,
-            damping
-          );
-        }
-      });
-
-      // Calm idle ambient synapse pulses
-      const elapsed = state.clock.elapsedTime;
-      for (let i = 0; i < pulseEdges.length; i++) {
-        const mesh = pulseRefs.current[i];
-        if (!mesh) continue;
-        mesh.visible = heroPresence > 0.22;
-        if (!mesh.visible) continue;
-        const edge = pulseEdges[i];
-        const t = (elapsed * (0.28 + (i % 4) * 0.05) + i * 0.21) % 1;
-        const pA = nodes[edge.a].pos;
-        const pB = nodes[edge.b].pos;
-        mesh.position.set(
-          THREE.MathUtils.lerp(pA[0], pB[0], t),
-          THREE.MathUtils.lerp(pA[1], pB[1], t),
-          THREE.MathUtils.lerp(pA[2], pB[2], t)
-        );
-      }
+      if (ring1Ref.current) ring1Ref.current.rotation.z = t * 0.09;
+      if (ring2Ref.current) ring2Ref.current.rotation.z = -t * 0.07;
+      if (ring3Ref.current) ring3Ref.current.rotation.z = t * 0.055;
     }
   });
 
   return (
     <group ref={groupRef}>
-      {edgeObjects.map((line, idx) => (
-        <primitive key={`nn-edge-${idx}`} object={line} />
-      ))}
+      {/* Clean Outer Toroidal Particle Halo (1 draw call, zero clutter behind portrait) */}
+      <points geometry={particleGeo} material={particleMat} />
 
-      {nodes.map((node, idx) => {
-        const color = node.isEmerald ? emeraldColor : cyanColor;
-        return (
-          <group key={node.id} position={node.pos}>
-            <mesh
-              ref={(el) => {
-                nodeMeshRefs.current[idx] = el;
-              }}
-              scale={node.baseScale}
-              onPointerOver={(e) => {
-                e.stopPropagation();
-                onHoverNode(node.id);
-              }}
-              onPointerOut={(e) => {
-                e.stopPropagation();
-                onHoverNode(null);
-              }}
-            >
-              <sphereGeometry args={[0.09, 14, 14]} />
-              <meshStandardMaterial
-                ref={(el) => {
-                  nodeMatRefs.current[idx] = el;
-                }}
-                color={color}
-                emissive={color}
-                emissiveIntensity={0.45}
-                roughness={0.25}
-                metalness={0.35}
-                transparent
-                opacity={0.55 + node.depthFactor * 0.45}
-              />
-            </mesh>
-
-            <mesh
-              ref={(el) => {
-                haloMeshRefs.current[idx] = el;
-              }}
-              scale={node.baseScale * 1.55}
-            >
-              <sphereGeometry args={[0.09, 10, 10]} />
-              <meshBasicMaterial
-                ref={(el) => {
-                  haloMatRefs.current[idx] = el;
-                }}
-                color={color}
-                transparent
-                opacity={0.12}
-              />
-            </mesh>
-          </group>
-        );
-      })}
-
-      {!reducedMotion &&
-        pulseEdges.map((edge, idx) => (
-          <mesh
-            key={`nn-pulse-${edge.a}-${edge.b}`}
-            ref={(el) => {
-              pulseRefs.current[idx] = el;
-            }}
-          >
-            <sphereGeometry args={[0.036, 10, 10]} />
-            <meshBasicMaterial color={edge.isEmerald ? emeraldColor : cyanColor} />
-          </mesh>
-        ))}
+      {/* 3 Minimalist Interlocking Architectural Hairline Rings */}
+      <mesh ref={ring1Ref} rotation={[1.22, 0.24, 0]}>
+        <torusGeometry args={[2.35, 0.009, 10, 128]} />
+        <meshBasicMaterial
+          color={isLight ? '#059669' : '#3B82F6'}
+          transparent
+          opacity={isLight ? 0.26 : 0.34}
+        />
+      </mesh>
+      <mesh ref={ring2Ref} rotation={[-1.08, -0.32, 0]}>
+        <torusGeometry args={[2.95, 0.0075, 10, 128]} />
+        <meshBasicMaterial
+          color={isLight ? '#2563EB' : '#22D3EE'}
+          transparent
+          opacity={isLight ? 0.2 : 0.26}
+        />
+      </mesh>
+      <mesh ref={ring3Ref} rotation={[0.42, 1.15, 0.18]}>
+        <torusGeometry args={[3.4, 0.006, 10, 128]} />
+        <meshBasicMaterial
+          color={isLight ? '#7C3AED' : '#A78BFA'}
+          transparent
+          opacity={isLight ? 0.16 : 0.2}
+        />
+      </mesh>
     </group>
   );
 };
 
-class WebGLErrorBoundary extends Component<
+class WebGLBoundary extends Component<
   { children: React.ReactNode; fallback: React.ReactNode },
   { hasError: boolean }
 > {
@@ -335,13 +265,7 @@ class WebGLErrorBoundary extends Component<
   }
 }
 
-const StaticNeuralFallback: React.FC = () => (
-  <div className="flex h-full w-full items-center justify-center opacity-40">
-    <div className="h-64 w-64 rounded-full border border-dashed border-[var(--accent-emerald-border)]" />
-  </div>
-);
-
-interface NeuralNetwork3DProps {
+export interface NeuralNetwork3DProps {
   activated?: boolean;
   depthDim?: boolean;
   pointerRef: React.MutableRefObject<{ x: number; y: number; inside: boolean }>;
@@ -354,39 +278,49 @@ export const NeuralNetwork3D: React.FC<NeuralNetwork3DProps> = ({
 }) => {
   const { prefersReducedMotion } = usePhysics();
   const { isLight } = useTheme();
-  const [hoveredNode, setHoveredNode] = useState<number | null>(null);
+  const [supported, setSupported] = useState(true);
+  const wrapRef = useRef<HTMLDivElement>(null);
+  const inView = useWebGLInView(wrapRef, '180px');
+
+  useEffect(() => {
+    try {
+      const c = document.createElement('canvas');
+      const gl = c.getContext('webgl2') || c.getContext('webgl');
+      if (!gl) setSupported(false);
+    } catch {
+      setSupported(false);
+    }
+  }, []);
+
+  const fallback = (
+    <div
+      aria-hidden="true"
+      className="h-full w-full rounded-full bg-[radial-gradient(circle,rgba(5,150,105,0.14),rgba(37,99,235,0.08),transparent_70%)]"
+    />
+  );
+
+  if (!supported) return fallback;
 
   return (
-    <WebGLErrorBoundary fallback={<StaticNeuralFallback />}>
-      <Suspense fallback={<StaticNeuralFallback />}>
-        <Canvas
-          dpr={[1, 1.5]}
-          camera={{ position: [0, 0, 6.2], fov: 44 }}
-          gl={{ antialias: true, alpha: true, powerPreference: 'high-performance' }}
-        >
-          <ambientLight intensity={isLight ? 0.9 : 0.55} />
-          <directionalLight position={[4, 5, 4]} intensity={1.1} />
-          <pointLight
-            position={[-3, 2, 3]}
-            intensity={8}
-            color={isLight ? '#059669' : '#10B981'}
-          />
-          <pointLight
-            position={[3, -2, 3]}
-            intensity={8}
-            color={isLight ? '#0891B2' : '#22D3EE'}
-          />
-          <NeuralScene
-            pointerRef={pointerRef}
-            hoveredNode={hoveredNode}
-            onHoverNode={setHoveredNode}
-            reducedMotion={prefersReducedMotion}
-            isLight={isLight}
-            introActivated={activated}
-            depthDim={depthDim}
-          />
-        </Canvas>
-      </Suspense>
-    </WebGLErrorBoundary>
+    <div ref={wrapRef} className="h-full w-full">
+      <WebGLBoundary fallback={fallback}>
+        <Suspense fallback={fallback}>
+          <Canvas
+            frameloop={inView ? 'always' : 'demand'}
+            dpr={[1, 1.75]}
+            camera={{ position: [0, 0, 5.2], fov: 44 }}
+            gl={{ antialias: true, alpha: true, powerPreference: 'high-performance' }}
+          >
+            <OrbitalHaloScene
+              pointerRef={pointerRef}
+              reducedMotion={prefersReducedMotion}
+              isLight={isLight}
+              introActivated={activated}
+              depthDim={depthDim}
+            />
+          </Canvas>
+        </Suspense>
+      </WebGLBoundary>
+    </div>
   );
 };

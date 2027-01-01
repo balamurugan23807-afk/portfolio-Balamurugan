@@ -1,4 +1,5 @@
 import React, { createContext, useContext, useEffect, useState } from 'react';
+import { flushSync } from 'react-dom';
 
 export type ThemeMode = 'light' | 'dark';
 
@@ -57,7 +58,11 @@ export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     const next: ThemeMode = theme === 'light' ? 'dark' : 'light';
     const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     const doc = document as Document & {
-      startViewTransition?: (callback: () => void) => { ready: Promise<void> };
+      startViewTransition?: (callback: () => void) => {
+        ready: Promise<void>;
+        finished: Promise<void>;
+        skipTransition?: () => void;
+      };
     };
 
     if (!doc.startViewTransition || reducedMotion) {
@@ -72,14 +77,19 @@ export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       Math.max(y, window.innerHeight - y)
     );
 
+    const root = document.documentElement;
+    root.classList.add('theme-switching');
+
     const transition = doc.startViewTransition(() => {
-      applyDomTheme(next);
-      setThemeState(next);
+      flushSync(() => {
+        applyDomTheme(next);
+        setThemeState(next);
+      });
     });
 
     transition.ready
       .then(() => {
-        document.documentElement.animate(
+        root.animate(
           {
             clipPath: [
               `circle(0px at ${x}px ${y}px)`,
@@ -87,14 +97,22 @@ export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({ childre
             ],
           },
           {
-            duration: 460,
-            easing: 'cubic-bezier(0.2, 0, 0, 1)',
+            duration: 520,
+            easing: 'cubic-bezier(0.23, 1, 0.32, 1)',
             pseudoElement: '::view-transition-new(root)',
           }
         );
       })
       .catch(() => {
         // Ignore aborted transitions
+      });
+
+    transition.finished
+      .finally(() => {
+        root.classList.remove('theme-switching');
+      })
+      .catch(() => {
+        root.classList.remove('theme-switching');
       });
   };
 

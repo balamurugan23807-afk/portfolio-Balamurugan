@@ -10,6 +10,31 @@ export const LAYOUT_TRANSITION = {
   ease: EMPHASIZED_EASE,
 } as const;
 
+// Zero-bounce weighted springs (better-motion)
+export const UI_SPRING = {
+  type: 'spring' as const,
+  duration: 0.32,
+  bounce: 0,
+};
+
+export const TAB_SPRING = {
+  type: 'spring' as const,
+  duration: 0.38,
+  bounce: 0,
+};
+
+export const PANEL_SPRING = {
+  type: 'spring' as const,
+  duration: 0.42,
+  bounce: 0,
+};
+
+export const TACTILE_SPRING = {
+  type: 'spring' as const,
+  duration: 0.26,
+  bounce: 0,
+};
+
 export const SPATIAL_SPRING = {
   type: 'spring',
   stiffness: 420,

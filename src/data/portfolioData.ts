@@ -68,6 +68,7 @@ export interface ProjectItem {
   previewNote?: string;
   stack: string[];
   repoUrl: string;
+  liveUrl?: string;
 }
 
 export const PROJECTS: ProjectItem[] = [
@@ -81,7 +82,7 @@ export const PROJECTS: ProjectItem[] = [
     problemSolved:
       'Prevents full-table SQL scans and excessive compute latency from shipping unreviewed.',
     stack: ['SQL', 'MySQL EXPLAIN', 'Python', 'Workflow Automation'],
-    repoUrl: PROFILE.githubUrl,
+    repoUrl: 'https://github.com/balamurugan23807-afk/querymind-ci',
   },
   {
     id: 'study-planner',
@@ -93,7 +94,7 @@ export const PROJECTS: ProjectItem[] = [
     problemSolved:
       'Eliminates manual goal breakdown and calendar blocking for multi-subject study plans.',
     stack: ['n8n', 'AI Prompting', 'Workflow Automation', 'API Integration'],
-    repoUrl: PROFILE.githubUrl,
+    repoUrl: 'https://github.com/balamurugan23807-afk/study-planner-agent',
   },
   {
     id: 'careeros',
@@ -106,7 +107,8 @@ export const PROJECTS: ProjectItem[] = [
       'Turns broad student career interests into clear, sequenced learning milestones.',
     previewNote: 'FLASK API → ROADMAP RECOMMENDATION ENGINE',
     stack: ['Python', 'Flask', 'SQL', 'API Integration'],
-    repoUrl: PROFILE.githubUrl,
+    repoUrl: 'https://github.com/balamurugan23807-afk/career-roadmap-backend',
+    liveUrl: 'https://shimmering-lily-07a5fb.netlify.app/',
   },
   {
     id: 'sign-language',

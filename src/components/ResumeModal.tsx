@@ -13,11 +13,19 @@ interface ResumeModalProps {
 export const ResumeModal: React.FC<ResumeModalProps> = ({ open, onClose }) => {
   useEffect(() => {
     if (!open) return;
+    const prevOverflow = document.body.style.overflow;
+    const prevFocus = document.activeElement as HTMLElement | null;
+    document.body.style.overflow = 'hidden';
+
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose();
     };
     window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener('keydown', onKeyDown);
+      prevFocus?.focus?.();
+    };
   }, [open, onClose]);
 
   return (
@@ -41,7 +49,7 @@ export const ResumeModal: React.FC<ResumeModalProps> = ({ open, onClose }) => {
             exit={{ opacity: 0, scale: 0.98, y: 8 }}
             transition={LAYOUT_TRANSITION}
             onClick={(e) => e.stopPropagation()}
-            className="flex h-[88vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] shadow-2xl"
+            className="flex h-[88dvh] w-full max-w-4xl flex-col overflow-hidden overscroll-contain rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] shadow-2xl"
           >
             {/* Header */}
             <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border-hairline)] px-5 py-4">

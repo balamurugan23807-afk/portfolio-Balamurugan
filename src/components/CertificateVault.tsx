@@ -190,9 +190,8 @@ export const CertificateVault: React.FC = () => {
   const [imgLoaded, setImgLoaded] = useState(false);
   const [imgError, setImgError] = useState(false);
 
-  const visibleCerts = archiveExpanded
-    ? CERTIFICATES
-    : CERTIFICATES.filter((c) => c.featured);
+  const featuredCerts = CERTIFICATES.filter((c) => c.featured);
+  const archiveCerts = CERTIFICATES.filter((c) => !c.featured);
 
   const openModal = (cert: CertificateItem) => {
     setSelectedCert(cert);
@@ -218,6 +217,10 @@ export const CertificateVault: React.FC = () => {
 
   useEffect(() => {
     if (!selectedCert) return;
+    const prevOverflow = document.body.style.overflow;
+    const prevFocus = document.activeElement as HTMLElement | null;
+    document.body.style.overflow = 'hidden';
+
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         closeModal();
@@ -228,7 +231,11 @@ export const CertificateVault: React.FC = () => {
       }
     };
     window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener('keydown', handleKeyDown);
+      prevFocus?.focus?.();
+    };
   }, [selectedCert]);
 
   const hasRenderableImage = Boolean(selectedCert?.imagePath) && !imgError;
@@ -247,13 +254,9 @@ export const CertificateVault: React.FC = () => {
           roleZone="violet"
         />
 
-        {/* Unified 3-Column Uniform Grid (3 featured row -> 3x3 expanded symmetry) */}
-        <motion.div
-          layout
-          transition={LAYOUT_TRANSITION}
-          className="grid grid-cols-1 auto-rows-fr gap-5 sm:grid-cols-2 lg:grid-cols-3"
-        >
-          {visibleCerts.map((cert, idx) => (
+        {/* Featured 3-Column Row (Always Stationary — Zero Jitter on Archive Expand/Collapse) */}
+        <div className="grid grid-cols-1 auto-rows-fr gap-5 sm:grid-cols-2 lg:grid-cols-3">
+          {featuredCerts.map((cert, idx) => (
             <CertificateCard
               key={cert.id}
               cert={cert}
@@ -261,7 +264,38 @@ export const CertificateVault: React.FC = () => {
               onSelect={openModal}
             />
           ))}
-        </motion.div>
+        </div>
+
+        {/* Smoothly Collapsible Full Archive Drawer (height + opacity + subtle scale) */}
+        <AnimatePresence initial={false}>
+          {archiveExpanded && (
+            <motion.div
+              key="cert-archive-drawer"
+              initial={{ height: 0, opacity: 0 }}
+              animate={{ height: 'auto', opacity: 1 }}
+              exit={{ height: 0, opacity: 0 }}
+              transition={{ duration: 0.38, ease: [0.23, 1, 0.32, 1] }}
+              className="overflow-hidden"
+            >
+              <motion.div
+                initial={{ y: -8, scale: 0.99 }}
+                animate={{ y: 0, scale: 1 }}
+                exit={{ y: -8, scale: 0.99 }}
+                transition={{ duration: 0.3, ease: [0.23, 1, 0.32, 1] }}
+                className="mt-5 grid grid-cols-1 auto-rows-fr gap-5 sm:grid-cols-2 lg:grid-cols-3"
+              >
+                {archiveCerts.map((cert, idx) => (
+                  <CertificateCard
+                    key={cert.id}
+                    cert={cert}
+                    idx={featuredCerts.length + idx}
+                    onSelect={openModal}
+                  />
+                ))}
+              </motion.div>
+            </motion.div>
+          )}
+        </AnimatePresence>
 
         {/* Archive Drawer Toggle */}
         <div className="mt-8 flex justify-center">
@@ -307,7 +341,7 @@ export const CertificateVault: React.FC = () => {
               exit={{ opacity: 0, scale: 0.98, y: 8 }}
               transition={LAYOUT_TRANSITION}
               onClick={(e) => e.stopPropagation()}
-              className="flex max-h-[90vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] shadow-2xl"
+              className="flex max-h-[90dvh] w-full max-w-4xl flex-col overflow-hidden overscroll-contain rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] shadow-2xl"
             >
               {/* Modal Header */}
               <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border-hairline)] px-5 py-4">

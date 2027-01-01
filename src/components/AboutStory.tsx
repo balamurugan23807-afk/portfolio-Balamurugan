@@ -13,6 +13,7 @@ import {
   SectionAmbient,
 } from './MotionPrimitives';
 import { ZeroGCard } from './ZeroGCard';
+import { useWebGLInView } from '../lib/useWebGLInView';
 
 const INFINITY_STAGES = [
   {
@@ -500,15 +501,38 @@ const InfinitySculptureScene: React.FC<InfinitySceneProps> = ({
       </mesh>
 
       <group ref={groupRef}>
-      {/* Sculpted Multi-Fluted Pearlescent 3D Infinity Ribbon */}
+      {/* Soft Bottom Studio Bounce Light so lower Infinity curves stay luminous */}
+      <hemisphereLight
+        args={[isLight ? '#FFFFFF' : '#BAE6FD', isLight ? '#ECFDF5' : '#1E293B', isLight ? 0.85 : 0.65]}
+      />
+
+      {/* Sculpted Multi-Fluted Museum-Glass 3D Infinity Ribbon */}
       <mesh geometry={sculptedGeo} castShadow receiveShadow>
         <meshPhysicalMaterial
           vertexColors
-          roughness={isLight ? 0.22 : 0.24}
-          metalness={isLight ? 0.22 : 0.3}
+          roughness={isLight ? 0.16 : 0.17}
+          metalness={isLight ? 0.24 : 0.42}
           clearcoat={1}
-          clearcoatRoughness={0.12}
-          reflectivity={0.85}
+          clearcoatRoughness={0.06}
+          reflectivity={0.95}
+        />
+      </mesh>
+
+      {/* Delicate Dual Architectural Framing Arcs around the Infinity Sculpture */}
+      <mesh rotation={[1.18, 0.22, 0.12]}>
+        <torusGeometry args={[3.72, 0.009, 10, 128]} />
+        <meshBasicMaterial
+          color={isLight ? '#059669' : '#3B82F6'}
+          transparent
+          opacity={isLight ? 0.14 : 0.24}
+        />
+      </mesh>
+      <mesh rotation={[-1.08, -0.28, -0.1]}>
+        <torusGeometry args={[3.35, 0.007, 10, 112]} />
+        <meshBasicMaterial
+          color={isLight ? '#7C3AED' : '#22D3EE'}
+          transparent
+          opacity={isLight ? 0.12 : 0.2}
         />
       </mesh>
 
@@ -570,6 +594,7 @@ export const AboutStory: React.FC = () => {
   const { prefersReducedMotion } = usePhysics();
   const { isLight } = useTheme();
   const infinityTrackRef = useRef<HTMLDivElement>(null);
+  const infinityInView = useWebGLInView(infinityTrackRef, '220px');
   const scrollProgressRef = useRef<number>(prefersReducedMotion ? 0.5 : 0);
   const lastScrollTimeRef = useRef<number>(0);
   const lastDiscretePctRef = useRef<number>(prefersReducedMotion ? 50 : 0);
@@ -653,7 +678,7 @@ export const AboutStory: React.FC = () => {
             {/* Dominant Responsive 3D Canvas + Interior Stages */}
             <div
               data-testid="infinite-journey-stage"
-              className="relative h-[265px] w-full sm:h-[400px] lg:h-[min(520px,calc(100vh-14.5rem))]"
+              className="relative h-[265px] w-full sm:h-[400px] lg:h-[min(520px,calc(100dvh-14.5rem))]"
             >
               <InfinityWebGLBoundary
                 fallback={
@@ -670,6 +695,7 @@ export const AboutStory: React.FC = () => {
                   }
                 >
                   <Canvas
+                    frameloop={infinityInView ? 'always' : 'demand'}
                     className="h-full w-full"
                     dpr={isCompact ? [1, 1.25] : [1, 1.75]}
                     camera={{ position: [0, 0.08, isCompact ? 8.3 : 5.95], fov: 38 }}

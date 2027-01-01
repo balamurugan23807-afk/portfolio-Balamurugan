@@ -16,6 +16,7 @@ import { GuidedRail } from './components/GuidedRail';
 import { CommandDock } from './components/CommandDock';
 import { CommandPalette } from './components/CommandPalette';
 import { ResumeModal } from './components/ResumeModal';
+import { BrandMark } from './components/BrandMark';
 import { PROFILE } from './data/portfolioData';
 
 // Lazy-load secondary 3D scenes to keep initial interactive bundle light
@@ -71,6 +72,14 @@ const PortfolioShell: React.FC = () => {
   return (
     <LayoutGroup>
       <div className="relative min-h-screen bg-[var(--bg-canvas)] text-[var(--text-primary)]">
+        {/* Keyboard Skip-to-Content Link (WCAG 2.2) */}
+        <a
+          href="#main-content"
+          className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-[80] focus:rounded-full focus:border focus:border-[var(--accent-emerald-border)] focus:bg-[var(--bg-surface)] focus:px-4 focus:py-2 focus:font-mono focus:text-xs focus:font-semibold focus:text-[var(--text-primary)] focus:shadow-lg focus:outline-none"
+        >
+          Skip to main content
+        </a>
+
         {/* Pastel atmosphere + touch-safe GPU cursor ambient spotlight */}
         <CursorSpotlight />
 
@@ -85,7 +94,7 @@ const PortfolioShell: React.FC = () => {
         <div className="relative z-10">
           <Navbar />
 
-          <main>
+          <main id="main-content" tabIndex={-1} className="focus:outline-none">
             <Hero introDone={!introActive} />
             <Suspense fallback={<div className="h-48" />}>
               <AboutStory />
@@ -102,7 +111,8 @@ const PortfolioShell: React.FC = () => {
 
           <footer className="border-t border-[var(--border-hairline)] pb-36 pt-10">
             <div className="mx-auto flex max-w-6xl flex-col items-start justify-between gap-4 px-4 font-mono text-xs text-[var(--text-secondary)] sm:flex-row sm:items-center sm:px-6 lg:px-8">
-              <div>
+              <div className="inline-flex items-center gap-2.5">
+                <BrandMark className="h-6 w-6" />
                 <span className="font-semibold text-[var(--text-primary)]">
                   {PROFILE.handle}
                 </span>{' '}

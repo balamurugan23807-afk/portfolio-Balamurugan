@@ -16,7 +16,6 @@ import { PROFILE } from '../data/portfolioData';
 import { useTheme } from '../context/ThemeContext';
 import { usePhysics } from '../context/PhysicsContext';
 import { LivingStageId, useLivingCurrent } from '../context/LivingCurrentContext';
-import { EMPHASIZED_TRANSITION, LAYOUT_TRANSITION } from '../lib/motion';
 
 interface CommandPaletteProps {
   open: boolean;
@@ -45,13 +44,22 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
   const { jumpToStage } = useLivingCurrent();
 
   useEffect(() => {
+    if (!open) return;
+    const prevOverflow = document.body.style.overflow;
+    const prevFocus = document.activeElement as HTMLElement | null;
+    document.body.style.overflow = 'hidden';
+
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && open) {
+      if (e.key === 'Escape') {
         onClose();
       }
     };
     window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener('keydown', onKeyDown);
+      prevFocus?.focus?.();
+    };
   }, [open, onClose]);
 
   useEffect(() => {
@@ -177,13 +185,13 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
     : actions;
 
   return (
-    <AnimatePresence>
+    <AnimatePresence initial={false}>
       {open && (
         <motion.div
-          initial={prefersReducedMotion ? false : { opacity: 0 }}
+          initial={false}
           animate={{ opacity: 1 }}
           exit={prefersReducedMotion ? undefined : { opacity: 0 }}
-          transition={EMPHASIZED_TRANSITION}
+          transition={{ duration: 0.14, ease: [0.23, 1, 0.32, 1] }}
           role="dialog"
           aria-modal="true"
           aria-label="Quick navigation palette"
@@ -192,10 +200,10 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
           className="fixed inset-0 z-50 flex items-start justify-center bg-black/50 p-4 pt-20 backdrop-blur-sm"
         >
           <motion.div
-            initial={prefersReducedMotion ? false : { opacity: 0, scale: 0.98, y: -8 }}
-            animate={{ opacity: 1, scale: 1, y: 0 }}
-            exit={prefersReducedMotion ? undefined : { opacity: 0, scale: 0.98, y: -8 }}
-            transition={LAYOUT_TRANSITION}
+            initial={prefersReducedMotion ? false : { opacity: 1, scale: 0.99 }}
+            animate={{ opacity: 1, scale: 1 }}
+            exit={prefersReducedMotion ? undefined : { opacity: 0, scale: 0.985, y: -4 }}
+            transition={{ duration: 0.14, ease: [0.23, 1, 0.32, 1] }}
             onClick={(e) => e.stopPropagation()}
             className="w-full max-w-xl overflow-hidden rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] shadow-2xl"
           >
@@ -219,7 +227,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
               </button>
             </div>
 
-            <div className="max-h-80 overflow-y-auto p-2">
+            <div className="max-h-80 overflow-y-auto overscroll-contain p-2">
               {filtered.length === 0 ? (
                 <div className="px-4 py-8 text-center font-mono text-xs text-[var(--text-secondary)]">
                   No matching items found.
