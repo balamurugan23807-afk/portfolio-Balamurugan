@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
   Award,
@@ -37,8 +38,18 @@ export interface CertificateItem {
  */
 export const CERTIFICATES: CertificateItem[] = [
   {
-    id: 'nptel-cloud',
+    id: 'jsrec-first-rank',
     index: '01',
+    title: '1st Rank Holder: B.E. CSE (II Year)',
+    issuer: 'Jai Shriram Engineering College • 17th Annual Day',
+    metricOrDate: '1ST RANK • 9.33 CGPA',
+    imagePath: '/certificates/jsrec-first-rank.jpg',
+    featured: true,
+    verificationId: 'JSREC-2026-R1',
+  },
+  {
+    id: 'nptel-cloud',
+    index: '02',
     title: 'NPTEL Elite: Cloud Computing',
     issuer: 'NPTEL • IIT Kharagpur',
     metricOrDate: 'ELITE • 84%',
@@ -47,18 +58,6 @@ export const CERTIFICATES: CertificateItem[] = [
     imagePath: '/certificates/nptel-cloud.jpg',
     featured: true,
     verificationId: 'NPTEL-CC-84',
-  },
-  {
-    id: 'nptel-testing',
-    index: '02',
-    title: 'NPTEL Elite: Software Testing',
-    issuer: 'IIIT-B / IIT Madras',
-    metricOrDate: 'OCT 2026 • 64%',
-    metricPrefix: 'OCT 2026 • ',
-    numericScore: 64,
-    imagePath: '/certificates/nptel-testing.jpg',
-    featured: true,
-    verificationId: 'NPTEL-ST-64',
   },
   {
     id: 'nova-querymind',
@@ -71,8 +70,30 @@ export const CERTIFICATES: CertificateItem[] = [
     verificationId: 'NOVA-2K26-QM',
   },
   {
-    id: 'infosys-java',
+    id: 'nptel-testing',
     index: '04',
+    title: 'NPTEL Elite: Software Testing',
+    issuer: 'IIIT-B / IIT Madras',
+    metricOrDate: 'OCT 2026 • 64%',
+    metricPrefix: 'OCT 2026 • ',
+    numericScore: 64,
+    imagePath: '/certificates/nptel-testing.jpg',
+    featured: false,
+    verificationId: 'NPTEL-ST-64',
+  },
+  {
+    id: 'jsrec-excellence-shield',
+    index: '05',
+    title: '1st Rank Academic Excellence Shield',
+    issuer: 'Dept. of CSE • Jai Shriram Engineering College',
+    metricOrDate: 'APR 2026',
+    imagePath: '/certificates/jsrec-excellence-shield.jpg',
+    featured: false,
+    verificationId: '711224104009',
+  },
+  {
+    id: 'infosys-java',
+    index: '06',
     title: 'Java Programming Fundamentals',
     issuer: 'Infosys Springboard',
     metricOrDate: 'JUNE 2026',
@@ -82,7 +103,7 @@ export const CERTIFICATES: CertificateItem[] = [
   },
   {
     id: 'ai-fluency',
-    index: '05',
+    index: '07',
     title: 'AI Fluency: Framework & Foundations',
     issuer: 'Anthropic',
     metricOrDate: 'VERIFIED',
@@ -92,7 +113,7 @@ export const CERTIFICATES: CertificateItem[] = [
   },
   {
     id: 'gdg-cloud',
-    index: '06',
+    index: '08',
     title: 'Google Cloud Study Jams 2025',
     issuer: 'GDG on Campus',
     metricOrDate: '2025 COHORT',
@@ -102,7 +123,7 @@ export const CERTIFICATES: CertificateItem[] = [
   },
   {
     id: 'claude-101',
-    index: '07',
+    index: '09',
     title: 'Claude 101',
     issuer: 'Anthropic',
     metricOrDate: 'VERIFIED',
@@ -112,7 +133,7 @@ export const CERTIFICATES: CertificateItem[] = [
   },
   {
     id: 'hp-leadership',
-    index: '08',
+    index: '10',
     title: 'Effective Leadership',
     issuer: 'HP LIFE',
     metricOrDate: 'FEB 2026',
@@ -122,7 +143,7 @@ export const CERTIFICATES: CertificateItem[] = [
   },
   {
     id: 'chatgpt-prompts',
-    index: '09',
+    index: '11',
     title: 'Micro ChatGPT Prompts',
     issuer: 'FreeAcademy.ai',
     metricOrDate: 'JULY 2026',
@@ -320,9 +341,11 @@ export const CertificateVault: React.FC = () => {
         </div>
       </div>
 
-      {/* Inspection Lightbox Modal */}
-      <AnimatePresence>
-        {selectedCert && (
+      {/* Inspection Lightbox Modal (portaled above Navbar, CommandDock & Companion) */}
+      {typeof document !== 'undefined' &&
+        createPortal(
+          <AnimatePresence>
+            {selectedCert && (
           <motion.div
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
@@ -509,7 +532,9 @@ export const CertificateVault: React.FC = () => {
             </motion.div>
           </motion.div>
         )}
-      </AnimatePresence>
+      </AnimatePresence>,
+          document.body
+        )}
     </section>
   );
 };

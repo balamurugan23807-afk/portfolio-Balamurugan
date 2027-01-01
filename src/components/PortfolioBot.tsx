@@ -132,7 +132,7 @@ function buildReply(input: string): Omit<ChatMessage, 'id' | 'role'> {
 
   if (q.includes('cert') || q.includes('nptel') || q.includes('score') || q.includes('credential') || q.includes('vault')) {
     return {
-      text: `Verified archive holds ${CERTIFICATES.length} credentials, highlighted by NPTEL Elite Cloud Computing (84%), NPTEL Elite Software Testing (64%), Project Expo NOVA-2K26 (QueryMind), and Infosys Springboard Java Fundamentals.`,
+      text: `Verified archive holds ${CERTIFICATES.length} credentials, highlighted by 1st Rank Holder in B.E. CSE (9.33 CGPA, 17th Annual Day), NPTEL Elite Cloud Computing (84%), Project Expo NOVA-2K26 (QueryMind), and Infosys Springboard Java Fundamentals.`,
       actions: [{ label: 'Open Certificate Vault', stageId: 'vault' }],
     };
   }
@@ -166,7 +166,7 @@ function buildReply(input: string): Omit<ChatMessage, 'id' | 'role'> {
   }
 
   return {
-    text: "I can help you explore Balamurugan's projects, verified skills, 3 internships, 9 certificates, education (9.22 CGPA), or resume & contact links. Try one of the quick buttons below!",
+    text: "I can help you explore Balamurugan's projects, verified skills, 3 internships, 11 certificates, education (9.22 CGPA • 1st Rank), or resume & contact links. Try one of the quick buttons below!",
     actions: [
       { label: 'Projects', stageId: 'projects' },
       { label: 'Skills', stageId: 'skills' },
@@ -365,11 +365,11 @@ export const PortfolioBot: React.FC<PortfolioBotProps> = ({ onOpenResume }) => {
           dark: '3 campus technical workshops facilitated.',
         };
       }
-      if (container.closest('#vault') && (txt.includes('nptel') || txt.includes('certificate'))) {
+      if (container.closest('#vault') && (txt.includes('nptel') || txt.includes('certificate') || txt.includes('rank'))) {
         return {
           key: 'vault-nptel',
-          light: '9 verified certificates — click any to inspect.',
-          dark: 'Includes NPTEL Cloud (84% Elite) — click to zoom.',
+          light: '11 verified certificates — includes 1st Rank (9.33 CGPA).',
+          dark: '11 verified records — 1st Rank & NPTEL Cloud (84%).',
         };
       }
       return null;
@@ -438,8 +438,8 @@ export const PortfolioBot: React.FC<PortfolioBotProps> = ({ onOpenResume }) => {
           '3 Student Workshops Led',
         ],
         vault: [
-          '9 Verified Certificates',
-          'NPTEL Elite Cloud: 84%',
+          '11 Verified Certificates',
+          '1st Rank (9.33 CGPA) • NPTEL 84%',
         ],
         connect: [
           'Resume & Contact Ready',
@@ -472,8 +472,8 @@ export const PortfolioBot: React.FC<PortfolioBotProps> = ({ onOpenResume }) => {
           'Workshops & Mentorship',
         ],
         vault: [
-          'Inspect 9 Credentials',
-          'NPTEL Cloud: 84% Elite',
+          'Inspect All 11 Credentials',
+          '1st Rank Holder • NPTEL 84%',
         ],
         connect: [
           'Email • GitHub • Resume PDF',
