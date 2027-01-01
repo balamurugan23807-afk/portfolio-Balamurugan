@@ -1,4 +1,4 @@
-import React, { Component, Suspense, useEffect, useRef } from 'react';
+import React, { Component, Suspense, useEffect, useRef, useState } from 'react';
 import { Canvas, useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 
@@ -11,7 +11,7 @@ interface FigureProps {
   burstId?: number;
 }
 
-interface InnerFigureProps {
+interface InnerProps {
   reducedMotion: boolean;
   hovered: boolean;
   peeking: boolean;
@@ -36,11 +36,13 @@ const usePointerGaze = (reducedMotion: boolean) => {
 };
 
 /* ──────────────────────────────────────────────────────────────
-   LUO FENG (Light Mode) — High-Detail Chibi Battle Armor
-   Pearl-white & gunmetal layered plating, emerald energy seams,
-   champagne-gold V-crest, layered iris visor & 4 orbiting blades.
+   LUO FENG — Swallowed Star Donghua Rounded 3D Chibi Figurine
+   • Short sharp black hair (layered swept locks, visible face!)
+   • Sleek Black God Suit (matte obsidian + silver/gold seams)
+   • Iconic golden Soaring Shuttle (6 orbiting golden blade shards)
+   • Smooth 3D head gaze, blinking eyes, swinging arms & spin-hop
    ────────────────────────────────────────────────────────────── */
-const LuoFeng3D: React.FC<InnerFigureProps> = ({
+const LuoFengChibi3D: React.FC<InnerProps> = ({
   reducedMotion,
   hovered,
   peeking,
@@ -49,15 +51,11 @@ const LuoFeng3D: React.FC<InnerFigureProps> = ({
 }) => {
   const rootRef = useRef<THREE.Group>(null);
   const headRef = useRef<THREE.Group>(null);
-  const waveArmRef = useRef<THREE.Group>(null);
-  const leftArmRef = useRef<THREE.Group>(null);
-  const bladesRef = useRef<THREE.Group>(null);
   const eyeLRef = useRef<THREE.Group>(null);
   const eyeRRef = useRef<THREE.Group>(null);
-  const thrustLRef = useRef<THREE.Mesh>(null);
-  const thrustRRef = useRef<THREE.Mesh>(null);
-  const haloRef = useRef<THREE.Mesh>(null);
-  const burstRingRef = useRef<THREE.Mesh>(null);
+  const leftArmRef = useRef<THREE.Group>(null);
+  const rightArmRef = useRef<THREE.Group>(null);
+  const wingsRef = useRef<THREE.Group>(null);
   const pointerRef = usePointerGaze(reducedMotion);
   const spinTimerRef = useRef(0);
   const lastBurstRef = useRef(burstId);
@@ -65,7 +63,7 @@ const LuoFeng3D: React.FC<InnerFigureProps> = ({
   useEffect(() => {
     if (burstId !== lastBurstRef.current) {
       lastBurstRef.current = burstId;
-      if (!reducedMotion) spinTimerRef.current = 0.72;
+      if (!reducedMotion) spinTimerRef.current = 0.68;
     }
   }, [burstId, reducedMotion]);
 
@@ -75,378 +73,333 @@ const LuoFeng3D: React.FC<InnerFigureProps> = ({
     if (!rootRef.current) return;
 
     if (reducedMotion) {
-      rootRef.current.position.y = -0.05;
-      rootRef.current.rotation.set(0, -0.1, peeking ? -0.1 : 0);
+      rootRef.current.position.y = -0.1;
+      rootRef.current.rotation.set(0, -0.16, 0);
       return;
     }
 
-    // Celebratory 360° spin-hop with classic squash-and-stretch
-    let spinAngle = 0;
+    let spin = 0;
     let hopY = 0;
     let sx = 1;
     let sy = 1;
     if (spinTimerRef.current > 0) {
       spinTimerRef.current = Math.max(0, spinTimerRef.current - dt);
-      const p = 1 - spinTimerRef.current / 0.72;
-      spinAngle = (1 - Math.pow(1 - p, 3)) * Math.PI * 2;
-      hopY = Math.sin(p * Math.PI) * 0.2;
-      // Anticipation squash -> apex stretch -> soft landing squash
+      const p = 1 - spinTimerRef.current / 0.68;
+      spin = (1 - Math.pow(1 - p, 3)) * Math.PI * 2;
+      hopY = Math.sin(p * Math.PI) * 0.22;
       if (p < 0.16) {
         const s = Math.sin((p / 0.16) * Math.PI);
-        sy = 1 - s * 0.14;
-        sx = 1 + s * 0.1;
-      } else if (p < 0.75) {
-        const s = Math.sin(((p - 0.16) / 0.59) * Math.PI);
-        sy = 1 + s * 0.11;
-        sx = 1 - s * 0.07;
+        sy = 1 - s * 0.13;
+        sx = 1 + s * 0.09;
+      } else if (p < 0.78) {
+        const s = Math.sin(((p - 0.16) / 0.62) * Math.PI);
+        sy = 1 + s * 0.1;
+        sx = 1 - s * 0.06;
       } else {
-        const s = Math.sin(((p - 0.75) / 0.25) * Math.PI);
-        sy = 1 - s * 0.1;
-        sx = 1 + s * 0.07;
+        const s = Math.sin(((p - 0.78) / 0.22) * Math.PI);
+        sy = 1 - s * 0.09;
+        sx = 1 + s * 0.06;
       }
-      if (burstRingRef.current) {
-        burstRingRef.current.visible = true;
-        const s = 0.5 + p * 1.15;
-        burstRingRef.current.scale.set(s, s, 1);
-        (burstRingRef.current.material as THREE.MeshBasicMaterial).opacity = (1 - p) * 0.85;
-      }
-    } else if (burstRingRef.current) {
-      burstRingRef.current.visible = false;
     }
 
-    const k = 1 - Math.exp(-11 * dt);
+    const k = 1 - Math.exp(-12 * dt);
     rootRef.current.scale.set(
-      THREE.MathUtils.lerp(rootRef.current.scale.x, 0.78 * sx, k),
-      THREE.MathUtils.lerp(rootRef.current.scale.y, 0.78 * sy, k),
-      THREE.MathUtils.lerp(rootRef.current.scale.z, 0.78 * sx, k)
+      THREE.MathUtils.lerp(rootRef.current.scale.x, 0.92 * sx, k),
+      THREE.MathUtils.lerp(rootRef.current.scale.y, 0.92 * sy, k),
+      THREE.MathUtils.lerp(rootRef.current.scale.z, 0.92 * sx, k)
     );
-    const bob = Math.sin(t * (hovered ? 3.8 : 2.3)) * (hovered ? 0.08 : 0.06);
-    rootRef.current.position.y = THREE.MathUtils.lerp(rootRef.current.position.y, bob - 0.05 + hopY, k);
+    rootRef.current.position.y = Math.sin(t * (hovered ? 3.8 : 2.3)) * 0.055 - 0.14 + hopY;
+    rootRef.current.rotation.y = (peeking ? -0.38 : -0.14) + Math.sin(t * 0.85) * 0.18 + spin;
     rootRef.current.rotation.z = THREE.MathUtils.lerp(
       rootRef.current.rotation.z,
-      (peeking ? -0.16 : 0) + Math.sin(t * 1.3) * 0.035,
+      peeking ? -0.12 : Math.sin(t * 1.3) * 0.028,
       k
     );
-    rootRef.current.rotation.y = (peeking ? -0.3 : -0.08) + Math.sin(t * 0.85) * 0.2 + spinAngle;
 
     if (headRef.current) {
-      headRef.current.rotation.z = THREE.MathUtils.lerp(
-        headRef.current.rotation.z,
-        peeking ? 0.1 : hovered ? 0.07 : Math.sin(t * 1.7) * 0.035,
-        k
-      );
+      // Blend pointer gaze with gentle curious left-right scanning when idle
+      const curiousScan = Math.sin(t * 0.72) * 0.22;
+      const gazeY = Math.abs(pointerRef.current.x) > 0.05 ? pointerRef.current.x * 0.34 : curiousScan;
       headRef.current.rotation.y = THREE.MathUtils.lerp(
         headRef.current.rotation.y,
-        pointerRef.current.x * 0.26,
+        gazeY,
         k
       );
       headRef.current.rotation.x = THREE.MathUtils.lerp(
         headRef.current.rotation.x,
-        hovered ? -0.06 : pointerRef.current.y * 0.12,
+        hovered ? -0.08 : peeking ? -0.04 : pointerRef.current.y * 0.14 + Math.sin(t * 0.9) * 0.04,
+        k
+      );
+      headRef.current.rotation.z = THREE.MathUtils.lerp(
+        headRef.current.rotation.z,
+        hovered ? 0.08 : peeking ? 0.1 : Math.sin(t * 1.1) * 0.035,
         k
       );
     }
 
-    if (waveArmRef.current) {
-      const targetZ = peeking
-        ? -1.62
-        : -2.26 + Math.sin(t * (hovered ? 7.6 : 4.8)) * (hovered ? 0.42 : 0.3);
-      waveArmRef.current.rotation.z = THREE.MathUtils.lerp(waveArmRef.current.rotation.z, targetZ, k);
-    }
-    if (leftArmRef.current) {
-      leftArmRef.current.rotation.z = 0.26 + Math.sin(t * 2.1 + 1) * 0.06;
-    }
-
-    // Orbiting mini psychic flying blades (Soaring Shuttle homage)
-    if (bladesRef.current) {
-      bladesRef.current.rotation.z += dt * (hovered ? 1.5 : 0.65);
+    if (leftArmRef.current) leftArmRef.current.rotation.x = Math.sin(t * 2.8) * 0.14;
+    if (rightArmRef.current) {
+      rightArmRef.current.rotation.z = THREE.MathUtils.lerp(
+        rightArmRef.current.rotation.z,
+        peeking ? -1.42 : -0.24 - Math.sin(t * (hovered ? 7.2 : 3.2)) * 0.18,
+        k
+      );
+      rightArmRef.current.rotation.x = peeking ? -0.3 : -0.1;
     }
 
-    // Expressive eyes blink + sleepy droop
-    const blinkCycle = t % 3.6;
-    const eyeY =
-      spinTimerRef.current > 0.2 ? 0.4 : sleepy ? 0.22 : blinkCycle > 3.45 ? 0.12 : 1.0;
+    const blink = t % 3.9;
+    const eyeY = sleepy ? 0.22 : blink > 3.74 ? 0.12 : 1.0;
     if (eyeLRef.current) eyeLRef.current.scale.y = THREE.MathUtils.lerp(eyeLRef.current.scale.y, eyeY, 1 - Math.exp(-26 * dt));
     if (eyeRRef.current) eyeRRef.current.scale.y = THREE.MathUtils.lerp(eyeRRef.current.scale.y, eyeY, 1 - Math.exp(-26 * dt));
 
-    const thrust = (hovered ? 1.06 : 0.85) + Math.sin(t * 17) * 0.2;
-    if (thrustLRef.current) thrustLRef.current.scale.set(1, thrust, 1);
-    if (thrustRRef.current) thrustRRef.current.scale.set(1, thrust, 1);
-    if (haloRef.current) haloRef.current.rotation.z += dt * (hovered ? 2.4 : 1.0);
+    // Majestic breathing Shi Wu Wings (Chaotic Golden Wings)
+    if (wingsRef.current) {
+      wingsRef.current.rotation.z = Math.sin(t * (hovered ? 4.5 : 2.1)) * 0.06;
+      wingsRef.current.rotation.y = Math.sin(t * (hovered ? 5.2 : 2.4)) * 0.14;
+    }
   });
 
-  const bladeAngles = [0.6, 2.55, 3.75, 5.65];
+  const featherSpecs = [
+    { len: 0.56, y: 0.24, ang: -0.32, col: '#F8FAFC', tip: '#FBBF24' },
+    { len: 0.48, y: 0.1, ang: -0.58, col: '#E2E8F0', tip: '#10B981' },
+    { len: 0.38, y: -0.05, ang: -0.84, col: '#CBD5E1', tip: '#38BDF8' },
+  ];
 
   return (
-    <group ref={rootRef} scale={0.78}>
-      {/* Burst ring on click/slogan */}
-      <mesh ref={burstRingRef} visible={false} position={[0, 0.05, 0.15]}>
-        <torusGeometry args={[0.76, 0.03, 10, 36]} />
-        <meshBasicMaterial color="#10B981" transparent opacity={0} />
-      </mesh>
-
-      {/* 4 Mini Orbiting Psychic Blades behind shoulders */}
-      <group ref={bladesRef} position={[0, 0.2, -0.34]}>
-        {bladeAngles.map((a, i) => (
-          <group key={i} rotation={[0, 0, a]}>
-            <mesh position={[0.78, 0, 0]} rotation={[0, 0, -Math.PI / 2]}>
-              <coneGeometry args={[0.052, 0.34, 4]} />
-              <meshPhysicalMaterial
-                color="#34D399"
-                emissive="#059669"
-                emissiveIntensity={0.65}
-                roughness={0.12}
-                metalness={0.7}
-                transparent
-                opacity={0.9}
-              />
-            </mesh>
-            <mesh position={[0.64, 0, 0]} rotation={[0, 0, Math.PI / 2]}>
-              <coneGeometry args={[0.034, 0.14, 4]} />
-              <meshStandardMaterial color="#FBBF24" metalness={0.85} roughness={0.18} />
-            </mesh>
-          </group>
-        ))}
-      </group>
-
-      {/* Flight halo under boots */}
-      <mesh ref={haloRef} position={[0, -0.84, 0]} rotation={[Math.PI * 0.46, 0, 0]}>
-        <torusGeometry args={[0.42, 0.015, 8, 36]} />
-        <meshBasicMaterial color="#059669" transparent opacity={0.55} />
-      </mesh>
-
-      {/* ── SCULPTED CHIBI BATTLE-ARMOR HELMET ── */}
-      <group ref={headRef} position={[0, 0.64, 0]}>
-        {/* Primary pearl helmet dome */}
-        <mesh>
-          <sphereGeometry args={[0.46, 32, 28]} />
-          <meshPhysicalMaterial
-            color="#F8FAFC"
-            roughness={0.14}
-            metalness={0.28}
-            clearcoat={1}
-            clearcoatRoughness={0.06}
-          />
-        </mesh>
-        {/* Helmet crown ridge seam */}
-        <mesh position={[0, 0.18, -0.02]} rotation={[0.25, 0, 0]}>
-          <boxGeometry args={[0.1, 0.46, 0.72]} />
-          <meshStandardMaterial color="#0F172A" metalness={0.65} roughness={0.25} />
-        </mesh>
-        {/* Gunmetal lower cheek guards */}
-        <mesh position={[-0.29, -0.18, 0.2]} rotation={[0, 0.45, -0.18]}>
-          <boxGeometry args={[0.24, 0.17, 0.24]} />
-          <meshStandardMaterial color="#334155" metalness={0.7} roughness={0.25} />
-        </mesh>
-        <mesh position={[0.29, -0.18, 0.2]} rotation={[0, -0.45, 0.18]}>
-          <boxGeometry args={[0.24, 0.17, 0.24]} />
-          <meshStandardMaterial color="#334155" metalness={0.7} roughness={0.25} />
-        </mesh>
-        {/* Chin guard */}
-        <mesh position={[0, -0.26, 0.34]}>
-          <boxGeometry args={[0.26, 0.1, 0.16]} />
-          <meshStandardMaterial color="#059669" metalness={0.65} roughness={0.22} />
-        </mesh>
-        {/* Ear comms pods + emerald LED rings */}
+    <group ref={rootRef} scale={0.9}>
+      {/* Shi Wu Wings (Chaotic Golden Wings — Celestial Silver + Gold/Emerald Energy Feathers) */}
+      <group ref={wingsRef} position={[0, 0.16, -0.28]}>
         {[-1, 1].map((side) => (
-          <group key={side} position={[side * 0.46, -0.01, 0]} rotation={[0, 0, Math.PI / 2]}>
-            <mesh>
-              <cylinderGeometry args={[0.13, 0.11, 0.13, 18]} />
-              <meshStandardMaterial color="#1E293B" metalness={0.72} roughness={0.25} />
+          <group key={side} position={[side * 0.16, 0, 0]}>
+            {/* Shoulder wing hinge gold crest */}
+            <mesh position={[side * 0.06, 0.12, 0.02]}>
+              <octahedronGeometry args={[0.07, 0]} />
+              <meshStandardMaterial color="#FBBF24" emissive="#D97706" emissiveIntensity={0.42} metalness={0.85} roughness={0.18} />
             </mesh>
-            <mesh position={[0, side * -0.068, 0]}>
-              <cylinderGeometry args={[0.072, 0.072, 0.02, 16]} />
-              <meshBasicMaterial color="#10B981" />
-            </mesh>
+            {featherSpecs.map((f, idx) => (
+              <group
+                key={idx}
+                position={[side * 0.12, f.y, -0.02]}
+                rotation={[0, side * -0.22, side * f.ang]}
+              >
+                <mesh position={[side * (f.len * 0.5), 0, 0]} rotation={[0, 0, side * -Math.PI / 2]}>
+                  <capsuleGeometry args={[0.042, f.len, 6, 10]} />
+                  <meshStandardMaterial color={f.col} metalness={0.62} roughness={0.2} />
+                </mesh>
+                <mesh position={[side * (f.len * 0.96), 0, 0]} rotation={[0, 0, side * -Math.PI / 2]}>
+                  <coneGeometry args={[0.045, 0.16, 4]} />
+                  <meshStandardMaterial color={f.tip} emissive={f.tip} emissiveIntensity={0.45} metalness={0.75} roughness={0.18} />
+                </mesh>
+              </group>
+            ))}
           </group>
         ))}
+      </group>
 
-        {/* Curved glossy visor */}
-        <mesh position={[0, -0.02, 0.33]} scale={[1.1, 0.72, 0.56]}>
-          <sphereGeometry args={[0.37, 28, 22]} />
-          <meshPhysicalMaterial color="#090D16" roughness={0.05} metalness={0.86} clearcoat={1} />
-        </mesh>
-        {/* Subtle emerald visor brow rim */}
-        <mesh position={[0, 0.16, 0.36]} rotation={[Math.PI * 0.52, 0, 0]} scale={[1.14, 0.65, 1]}>
-          <torusGeometry args={[0.32, 0.018, 8, 28, Math.PI]} />
-          <meshBasicMaterial color="#34D399" />
+      {/* ── CUTE ROUNDED CHIBI HEAD (Short Black Anime Hair) ── */}
+      <group ref={headRef} position={[0, 0.62, 0]}>
+        {/* Soft warm chibi face */}
+        <mesh>
+          <sphereGeometry args={[0.42, 28, 24]} />
+          <meshStandardMaterial color="#F7D7C2" roughness={0.65} metalness={0.0} />
         </mesh>
 
-        {/* Detailed Luminous Eyes with Iris & White Glint */}
-        <group ref={eyeLRef} position={[-0.145, -0.01, 0.535]}>
-          <mesh>
-            <capsuleGeometry args={[0.055, 0.048, 8, 14]} />
-            <meshBasicMaterial color="#34D399" />
+        {/* Ears */}
+        <mesh position={[-0.41, -0.02, 0]}>
+          <sphereGeometry args={[0.085, 12, 12]} />
+          <meshStandardMaterial color="#F2C8AE" roughness={0.65} />
+        </mesh>
+        <mesh position={[0.41, -0.02, 0]}>
+          <sphereGeometry args={[0.085, 12, 12]} />
+          <meshStandardMaterial color="#F2C8AE" roughness={0.65} />
+        </mesh>
+
+        {/* Short sharp black hair dome */}
+        <mesh position={[0, 0.1, -0.07]} scale={[1.05, 0.98, 1.04]}>
+          <sphereGeometry args={[0.425, 24, 20]} />
+          <meshStandardMaterial color="#18181B" roughness={0.5} metalness={0.18} />
+        </mesh>
+
+        {/* Sculpted layered swept bangs (framing forehead, eyes clearly visible!) */}
+        {[
+          { x: -0.25, y: 0.26, z: 0.28, rz: 0.32, s: 0.13, h: 0.3 },
+          { x: -0.1, y: 0.27, z: 0.33, rz: 0.16, s: 0.125, h: 0.32 },
+          { x: 0.08, y: 0.26, z: 0.33, rz: -0.14, s: 0.12, h: 0.29 },
+          { x: 0.24, y: 0.24, z: 0.28, rz: -0.34, s: 0.12, h: 0.28 },
+        ].map((b, i) => (
+          <mesh
+            key={i}
+            position={[b.x, b.y, b.z]}
+            rotation={[Math.PI * 0.85, 0, b.rz]}
+          >
+            <coneGeometry args={[b.s, b.h, 8]} />
+            <meshStandardMaterial color={i % 2 === 0 ? '#18181B' : '#27272A'} roughness={0.48} metalness={0.15} />
           </mesh>
-          <mesh position={[0.022, 0.026, 0.048]}>
-            <sphereGeometry args={[0.018, 8, 8]} />
+        ))}
+
+        {/* Top subtle swept hair spikes */}
+        <mesh position={[-0.18, 0.48, -0.02]} rotation={[0.15, 0, 0.35]}>
+          <coneGeometry args={[0.12, 0.28, 7]} />
+          <meshStandardMaterial color="#18181B" roughness={0.48} metalness={0.15} />
+        </mesh>
+        <mesh position={[0.12, 0.5, 0.04]} rotation={[0.2, 0, -0.26]}>
+          <coneGeometry args={[0.13, 0.3, 7]} />
+          <meshStandardMaterial color="#27272A" roughness={0.48} metalness={0.15} />
+        </mesh>
+
+        {/* Sharp determined eyebrows */}
+        <mesh position={[-0.15, 0.12, 0.385]} rotation={[0, 0, -0.12]}>
+          <boxGeometry args={[0.14, 0.026, 0.02]} />
+          <meshBasicMaterial color="#18181B" />
+        </mesh>
+        <mesh position={[0.15, 0.12, 0.385]} rotation={[0, 0, 0.12]}>
+          <boxGeometry args={[0.14, 0.026, 0.02]} />
+          <meshBasicMaterial color="#18181B" />
+        </mesh>
+
+        {/* Expressive dark eyes with emerald-gold spirit iris & dual catchlights */}
+        <group ref={eyeLRef} position={[-0.145, -0.01, 0.39]}>
+          <mesh>
+            <capsuleGeometry args={[0.058, 0.046, 8, 12]} />
+            <meshBasicMaterial color="#0F172A" />
+          </mesh>
+          <mesh position={[0, -0.018, 0.042]}>
+            <sphereGeometry args={[0.038, 10, 10]} />
+            <meshBasicMaterial color="#059669" />
+          </mesh>
+          <mesh position={[0.022, 0.032, 0.054]}>
+            <sphereGeometry args={[0.02, 8, 8]} />
             <meshBasicMaterial color="#FFFFFF" />
           </mesh>
-        </group>
-        <group ref={eyeRRef} position={[0.145, -0.01, 0.535]}>
-          <mesh>
-            <capsuleGeometry args={[0.055, 0.048, 8, 14]} />
-            <meshBasicMaterial color="#34D399" />
+          <mesh position={[-0.018, -0.028, 0.054]}>
+            <sphereGeometry args={[0.011, 6, 6]} />
+            <meshBasicMaterial color="#A7F3D0" />
           </mesh>
-          <mesh position={[0.022, 0.026, 0.048]}>
-            <sphereGeometry args={[0.018, 8, 8]} />
+        </group>
+        <group ref={eyeRRef} position={[0.145, -0.01, 0.39]}>
+          <mesh>
+            <capsuleGeometry args={[0.058, 0.046, 8, 12]} />
+            <meshBasicMaterial color="#0F172A" />
+          </mesh>
+          <mesh position={[0, -0.018, 0.042]}>
+            <sphereGeometry args={[0.038, 10, 10]} />
+            <meshBasicMaterial color="#059669" />
+          </mesh>
+          <mesh position={[0.022, 0.032, 0.054]}>
+            <sphereGeometry args={[0.02, 8, 8]} />
             <meshBasicMaterial color="#FFFFFF" />
+          </mesh>
+          <mesh position={[-0.018, -0.028, 0.054]}>
+            <sphereGeometry args={[0.011, 6, 6]} />
+            <meshBasicMaterial color="#A7F3D0" />
           </mesh>
         </group>
 
-        {/* Swept Twin Emerald V-Fin Crests + Gold Centerpiece */}
-        <mesh position={[-0.24, 0.42, 0.2]} rotation={[-0.22, 0.18, 0.72]}>
-          <coneGeometry args={[0.068, 0.48, 4]} />
-          <meshStandardMaterial color="#059669" metalness={0.7} roughness={0.18} />
+        {/* Subtle confident smile */}
+        <mesh position={[0, -0.17, 0.395]} rotation={[0, 0, Math.PI]}>
+          <torusGeometry args={[0.055, 0.01, 6, 16, Math.PI]} />
+          <meshBasicMaterial color="#8C5A44" />
         </mesh>
-        <mesh position={[0.24, 0.42, 0.2]} rotation={[-0.22, -0.18, -0.72]}>
-          <coneGeometry args={[0.068, 0.48, 4]} />
-          <meshStandardMaterial color="#059669" metalness={0.7} roughness={0.18} />
+
+        {/* Soft warm blush */}
+        <mesh position={[-0.25, -0.1, 0.34]}>
+          <sphereGeometry args={[0.034, 8, 8]} />
+          <meshBasicMaterial color="#F2A699" transparent opacity={0.45} />
         </mesh>
-        <mesh position={[0, 0.34, 0.32]} rotation={[0, Math.PI / 4, 0]}>
-          <octahedronGeometry args={[0.092, 0]} />
-          <meshStandardMaterial
-            color="#FBBF24"
-            emissive="#F59E0B"
-            emissiveIntensity={0.48}
-            metalness={0.82}
-            roughness={0.15}
-          />
+        <mesh position={[0.25, -0.1, 0.34]}>
+          <sphereGeometry args={[0.034, 8, 8]} />
+          <meshBasicMaterial color="#F2A699" transparent opacity={0.45} />
         </mesh>
       </group>
 
-      {/* ── LAYERED MECHA TORSO & ARMOR ── */}
-      {/* Armored Collar */}
+      {/* ── SHI WU DIVINE SILVER-WHITE ARMOR (Matches Light Mode Palette) ── */}
+      {/* Gleaming champagne-gold high collar */}
       <mesh position={[0, 0.22, 0]} rotation={[Math.PI / 2, 0, 0]}>
-        <torusGeometry args={[0.25, 0.048, 10, 24]} />
-        <meshStandardMaterial color="#1E293B" metalness={0.7} roughness={0.25} />
+        <torusGeometry args={[0.21, 0.036, 10, 24]} />
+        <meshStandardMaterial color="#FBBF24" roughness={0.22} metalness={0.78} />
       </mesh>
-      {/* Core chest block */}
-      <mesh position={[0, -0.02, 0]}>
-        <cylinderGeometry args={[0.31, 0.24, 0.46, 12]} />
-        <meshPhysicalMaterial
-          color="#F8FAFC"
-          roughness={0.16}
-          metalness={0.34}
-          clearcoat={0.95}
-        />
+      {/* Sleek silver-white divine armor torso */}
+      <mesh position={[0, -0.05, 0]}>
+        <capsuleGeometry args={[0.255, 0.28, 10, 20]} />
+        <meshStandardMaterial color="#F8FAFC" roughness={0.22} metalness={0.42} />
       </mesh>
-      {/* Angled left/right breastplate segments */}
-      <mesh position={[-0.14, 0.04, 0.24]} rotation={[0.14, 0.28, 0]}>
-        <boxGeometry args={[0.2, 0.22, 0.1]} />
-        <meshStandardMaterial color="#059669" metalness={0.62} roughness={0.22} />
+      {/* Portfolio-matched emerald & sky-cobalt celestial V-seams + gold core */}
+      <mesh position={[-0.1, 0.03, 0.24]} rotation={[0, 0, 0.35]}>
+        <boxGeometry args={[0.032, 0.26, 0.026]} />
+        <meshStandardMaterial color="#059669" emissive="#10B981" emissiveIntensity={0.35} metalness={0.65} roughness={0.2} />
       </mesh>
-      <mesh position={[0.14, 0.04, 0.24]} rotation={[0.14, -0.28, 0]}>
-        <boxGeometry args={[0.2, 0.22, 0.1]} />
-        <meshStandardMaterial color="#059669" metalness={0.62} roughness={0.22} />
+      <mesh position={[0.1, 0.03, 0.24]} rotation={[0, 0, -0.35]}>
+        <boxGeometry args={[0.032, 0.26, 0.026]} />
+        <meshStandardMaterial color="#2563EB" emissive="#38BDF8" emissiveIntensity={0.35} metalness={0.65} roughness={0.2} />
       </mesh>
-      {/* Reactor Hex Core */}
-      <mesh position={[0, 0.03, 0.31]} rotation={[Math.PI / 2, 0, 0]}>
-        <cylinderGeometry args={[0.088, 0.088, 0.06, 6]} />
-        <meshStandardMaterial color="#FBBF24" metalness={0.82} roughness={0.18} />
+      <mesh position={[0, 0.06, 0.255]} rotation={[0, Math.PI / 4, 0]}>
+        <octahedronGeometry args={[0.072, 0]} />
+        <meshStandardMaterial color="#FBBF24" emissive="#F59E0B" emissiveIntensity={0.45} metalness={0.85} roughness={0.18} />
       </mesh>
-      <mesh position={[0, 0.03, 0.345]} rotation={[Math.PI / 2, 0, 0]}>
-        <cylinderGeometry args={[0.052, 0.052, 0.02, 6]} />
-        <meshBasicMaterial color="#34D399" />
+      {/* Subtle silver shoulder guards */}
+      <mesh position={[-0.31, 0.14, 0]}>
+        <sphereGeometry args={[0.105, 12, 12]} />
+        <meshStandardMaterial color="#E2E8F0" metalness={0.62} roughness={0.24} />
       </mesh>
-
-      {/* Waist Belt + Gold Buckle */}
-      <mesh position={[0, -0.27, 0]}>
-        <cylinderGeometry args={[0.24, 0.26, 0.12, 12]} />
-        <meshStandardMaterial color="#0F172A" metalness={0.65} roughness={0.3} />
+      <mesh position={[0.31, 0.14, 0]}>
+        <sphereGeometry args={[0.105, 12, 12]} />
+        <meshStandardMaterial color="#E2E8F0" metalness={0.62} roughness={0.24} />
       </mesh>
-      <mesh position={[0, -0.27, 0.25]}>
-        <boxGeometry args={[0.13, 0.09, 0.05]} />
-        <meshStandardMaterial color="#FBBF24" metalness={0.85} roughness={0.16} />
+      {/* Belt */}
+      <mesh position={[0, -0.24, 0]} rotation={[Math.PI / 2, 0, 0]}>
+        <torusGeometry args={[0.24, 0.026, 8, 22]} />
+        <meshStandardMaterial color="#FBBF24" metalness={0.78} roughness={0.22} />
       </mesh>
 
-      {/* Tiered Shoulder Pauldrons */}
-      {[-1, 1].map((side) => (
-        <group key={side} position={[side * 0.4, 0.09, 0]}>
-          <mesh rotation={[0, 0, side * -0.25]}>
-            <sphereGeometry args={[0.155, 16, 14]} />
-            <meshStandardMaterial color="#059669" metalness={0.62} roughness={0.22} />
-          </mesh>
-          <mesh position={[side * 0.08, 0.08, 0]} rotation={[0, 0, side * -0.7]}>
-            <boxGeometry args={[0.18, 0.05, 0.18]} />
-            <meshStandardMaterial color="#FBBF24" metalness={0.82} roughness={0.18} />
-          </mesh>
-        </group>
-      ))}
-
-      {/* Left Arm with Gauntlet Cuff */}
-      <group ref={leftArmRef} position={[-0.4, 0.04, 0]}>
-        <mesh position={[-0.04, -0.2, 0.05]}>
-          <capsuleGeometry args={[0.072, 0.24, 8, 12]} />
-          <meshStandardMaterial color="#1E293B" metalness={0.58} roughness={0.28} />
+      {/* Left Arm */}
+      <group ref={leftArmRef} position={[-0.32, 0.09, 0]}>
+        <mesh position={[-0.03, -0.19, 0.03]}>
+          <capsuleGeometry args={[0.07, 0.24, 8, 12]} />
+          <meshStandardMaterial color="#E2E8F0" roughness={0.28} metalness={0.5} />
         </mesh>
-        <mesh position={[-0.04, -0.29, 0.05]}>
-          <cylinderGeometry args={[0.09, 0.082, 0.1, 10]} />
-          <meshStandardMaterial color="#059669" metalness={0.65} roughness={0.22} />
-        </mesh>
-        <mesh position={[-0.04, -0.37, 0.05]}>
-          <sphereGeometry args={[0.075, 12, 12]} />
-          <meshStandardMaterial color="#F8FAFC" metalness={0.4} roughness={0.2} />
+        <mesh position={[-0.03, -0.35, 0.03]}>
+          <sphereGeometry args={[0.072, 12, 12]} />
+          <meshStandardMaterial color="#F7D7C2" roughness={0.65} />
         </mesh>
       </group>
 
-      {/* Right Waving / Pointing Arm with Gold Gauntlet */}
-      <group ref={waveArmRef} position={[0.4, 0.04, 0]}>
-        <mesh position={[0, -0.2, 0.05]}>
-          <capsuleGeometry args={[0.072, 0.24, 8, 12]} />
-          <meshStandardMaterial color="#1E293B" metalness={0.58} roughness={0.28} />
+      {/* Right Arm (Waves/Points!) */}
+      <group ref={rightArmRef} position={[0.32, 0.09, 0]}>
+        <mesh position={[0.03, -0.19, 0.03]}>
+          <capsuleGeometry args={[0.07, 0.24, 8, 12]} />
+          <meshStandardMaterial color="#E2E8F0" roughness={0.28} metalness={0.5} />
         </mesh>
-        <mesh position={[0, -0.29, 0.05]}>
-          <cylinderGeometry args={[0.09, 0.082, 0.1, 10]} />
-          <meshStandardMaterial color="#059669" metalness={0.65} roughness={0.22} />
-        </mesh>
-        <mesh position={[0, -0.38, 0.05]}>
-          <sphereGeometry args={[0.078, 12, 12]} />
-          <meshStandardMaterial
-            color="#FBBF24"
-            emissive="#F59E0B"
-            emissiveIntensity={0.32}
-            metalness={0.7}
-            roughness={0.18}
-          />
+        <mesh position={[0.03, -0.35, 0.03]}>
+          <sphereGeometry args={[0.072, 12, 12]} />
+          <meshStandardMaterial color="#F7D7C2" roughness={0.65} />
         </mesh>
       </group>
 
-      {/* Mini Armored Legs, Knee Pads & Thruster Boots */}
+      {/* Silver-White Combat Leg Greaves */}
       {[-1, 1].map((side) => (
-        <group key={side} position={[side * 0.16, -0.52, 0]}>
+        <group key={side} position={[side * 0.125, -0.45, 0]}>
           <mesh>
-            <capsuleGeometry args={[0.095, 0.2, 8, 12]} />
-            <meshStandardMaterial color="#1E293B" metalness={0.6} roughness={0.28} />
+            <capsuleGeometry args={[0.082, 0.18, 8, 12]} />
+            <meshStandardMaterial color="#E2E8F0" roughness={0.28} metalness={0.5} />
           </mesh>
-          <mesh position={[0, 0.04, 0.095]}>
-            <boxGeometry args={[0.1, 0.09, 0.06]} />
-            <meshStandardMaterial color="#059669" metalness={0.65} roughness={0.22} />
-          </mesh>
-          <mesh position={[0, -0.15, 0.03]}>
-            <boxGeometry args={[0.15, 0.11, 0.22]} />
-            <meshStandardMaterial color="#F8FAFC" metalness={0.38} roughness={0.2} />
+          <mesh position={[0, -0.13, 0.03]}>
+            <boxGeometry args={[0.13, 0.09, 0.19]} />
+            <meshStandardMaterial color="#FBBF24" metalness={0.78} roughness={0.22} />
           </mesh>
         </group>
       ))}
-      <mesh ref={thrustLRef} position={[-0.16, -0.82, 0]} rotation={[Math.PI, 0, 0]}>
-        <coneGeometry args={[0.058, 0.2, 10]} />
-        <meshBasicMaterial color="#10B981" transparent opacity={0.85} />
-      </mesh>
-      <mesh ref={thrustRRef} position={[0.16, -0.82, 0]} rotation={[Math.PI, 0, 0]}>
-        <coneGeometry args={[0.058, 0.2, 10]} />
-        <meshBasicMaterial color="#10B981" transparent opacity={0.85} />
-      </mesh>
     </group>
   );
 };
 
 /* ──────────────────────────────────────────────────────────────
-   BABATA (Dark Mode) — High-Detail Chibi AI Spirit (Planet Yun Mo)
-   Sculpted cyan-blue anime bangs, neon mechanical horns, large
-   sparkling eyes, mini holographic wings, galaxy bodysuit & data rings.
+   BABATA — Swallowed Star Donghua Rounded 3D Chibi AI Spirit
+   • Vibrant cyan-blue bob hair + soft rounded anime bangs
+   • Iconic neon-cyan & violet curved mechanical horns
+   • Big sparkling cyan-blue eyes, gold forehead star gem
+   • Dark indigo galaxy bodysuit, flapping mini cyan-violet wings
    ────────────────────────────────────────────────────────────── */
-const Babata3D: React.FC<InnerFigureProps> = ({
+const BabataChibi3D: React.FC<InnerProps> = ({
   reducedMotion,
   hovered,
   peeking,
@@ -455,14 +408,12 @@ const Babata3D: React.FC<InnerFigureProps> = ({
 }) => {
   const rootRef = useRef<THREE.Group>(null);
   const headRef = useRef<THREE.Group>(null);
-  const waveArmRef = useRef<THREE.Group>(null);
-  const wingsRef = useRef<THREE.Group>(null);
-  const ring1Ref = useRef<THREE.Group>(null);
-  const ring2Ref = useRef<THREE.Mesh>(null);
-  const shardsRef = useRef<THREE.Group>(null);
   const eyeLRef = useRef<THREE.Group>(null);
   const eyeRRef = useRef<THREE.Group>(null);
-  const burstRingRef = useRef<THREE.Mesh>(null);
+  const leftArmRef = useRef<THREE.Group>(null);
+  const rightArmRef = useRef<THREE.Group>(null);
+  const wingsRef = useRef<THREE.Group>(null);
+  const ringRef = useRef<THREE.Mesh>(null);
   const pointerRef = usePointerGaze(reducedMotion);
   const spinTimerRef = useRef(0);
   const lastBurstRef = useRef(burstId);
@@ -470,7 +421,7 @@ const Babata3D: React.FC<InnerFigureProps> = ({
   useEffect(() => {
     if (burstId !== lastBurstRef.current) {
       lastBurstRef.current = burstId;
-      if (!reducedMotion) spinTimerRef.current = 0.72;
+      if (!reducedMotion) spinTimerRef.current = 0.68;
     }
   }, [burstId, reducedMotion]);
 
@@ -480,339 +431,299 @@ const Babata3D: React.FC<InnerFigureProps> = ({
     if (!rootRef.current) return;
 
     if (reducedMotion) {
-      rootRef.current.position.y = -0.04;
-      rootRef.current.rotation.set(0, -0.08, peeking ? -0.1 : 0);
+      rootRef.current.position.y = -0.08;
+      rootRef.current.rotation.set(0, -0.16, 0);
       return;
     }
 
-    let spinAngle = 0;
+    let spin = 0;
     let hopY = 0;
     let sx = 1;
     let sy = 1;
     if (spinTimerRef.current > 0) {
       spinTimerRef.current = Math.max(0, spinTimerRef.current - dt);
-      const p = 1 - spinTimerRef.current / 0.72;
-      spinAngle = (1 - Math.pow(1 - p, 3)) * Math.PI * 2;
+      const p = 1 - spinTimerRef.current / 0.68;
+      spin = (1 - Math.pow(1 - p, 3)) * Math.PI * 2;
       hopY = Math.sin(p * Math.PI) * 0.22;
       if (p < 0.16) {
         const s = Math.sin((p / 0.16) * Math.PI);
-        sy = 1 - s * 0.14;
-        sx = 1 + s * 0.1;
-      } else if (p < 0.75) {
-        const s = Math.sin(((p - 0.16) / 0.59) * Math.PI);
-        sy = 1 + s * 0.11;
-        sx = 1 - s * 0.07;
+        sy = 1 - s * 0.13;
+        sx = 1 + s * 0.09;
+      } else if (p < 0.78) {
+        const s = Math.sin(((p - 0.16) / 0.62) * Math.PI);
+        sy = 1 + s * 0.1;
+        sx = 1 - s * 0.06;
       } else {
-        const s = Math.sin(((p - 0.75) / 0.25) * Math.PI);
-        sy = 1 - s * 0.1;
-        sx = 1 + s * 0.07;
+        const s = Math.sin(((p - 0.78) / 0.22) * Math.PI);
+        sy = 1 - s * 0.09;
+        sx = 1 + s * 0.06;
       }
-      if (burstRingRef.current) {
-        burstRingRef.current.visible = true;
-        const s = 0.5 + p * 1.2;
-        burstRingRef.current.scale.set(s, s, 1);
-        (burstRingRef.current.material as THREE.MeshBasicMaterial).opacity = (1 - p) * 0.88;
-      }
-    } else if (burstRingRef.current) {
-      burstRingRef.current.visible = false;
     }
 
-    const k = 1 - Math.exp(-11 * dt);
+    const k = 1 - Math.exp(-12 * dt);
     rootRef.current.scale.set(
-      THREE.MathUtils.lerp(rootRef.current.scale.x, 0.78 * sx, k),
-      THREE.MathUtils.lerp(rootRef.current.scale.y, 0.78 * sy, k),
-      THREE.MathUtils.lerp(rootRef.current.scale.z, 0.78 * sx, k)
+      THREE.MathUtils.lerp(rootRef.current.scale.x, 0.92 * sx, k),
+      THREE.MathUtils.lerp(rootRef.current.scale.y, 0.92 * sy, k),
+      THREE.MathUtils.lerp(rootRef.current.scale.z, 0.92 * sx, k)
     );
-    const bob = Math.sin(t * (hovered ? 4.0 : 2.6)) * (hovered ? 0.095 : 0.075);
-    rootRef.current.position.y = THREE.MathUtils.lerp(rootRef.current.position.y, bob - 0.04 + hopY, k);
+    rootRef.current.position.y = Math.sin(t * (hovered ? 4.2 : 2.6)) * 0.08 - 0.1 + hopY;
+    rootRef.current.rotation.y = (peeking ? -0.4 : -0.14) + Math.sin(t * 1.0) * 0.22 + spin;
     rootRef.current.rotation.z = THREE.MathUtils.lerp(
       rootRef.current.rotation.z,
-      (peeking ? -0.16 : 0) + Math.cos(t * 1.5) * 0.04,
+      peeking ? -0.14 : Math.cos(t * 1.5) * 0.036,
       k
     );
-    rootRef.current.rotation.y = (peeking ? -0.32 : -0.08) + Math.sin(t * 1.0) * 0.24 + spinAngle;
 
     if (headRef.current) {
-      headRef.current.rotation.z = THREE.MathUtils.lerp(
-        headRef.current.rotation.z,
-        peeking ? 0.1 : hovered ? 0.07 : Math.sin(t * 1.9) * 0.04,
-        k
-      );
+      const curiousScan = Math.sin(t * 0.85 + 1.2) * 0.26;
+      const gazeY = Math.abs(pointerRef.current.x) > 0.05 ? pointerRef.current.x * 0.36 : curiousScan;
       headRef.current.rotation.y = THREE.MathUtils.lerp(
         headRef.current.rotation.y,
-        pointerRef.current.x * 0.28,
+        gazeY,
         k
       );
       headRef.current.rotation.x = THREE.MathUtils.lerp(
         headRef.current.rotation.x,
-        hovered ? -0.06 : pointerRef.current.y * 0.12,
+        hovered ? -0.07 : peeking ? -0.04 : pointerRef.current.y * 0.14 + Math.cos(t * 0.95) * 0.045,
+        k
+      );
+      headRef.current.rotation.z = THREE.MathUtils.lerp(
+        headRef.current.rotation.z,
+        hovered ? 0.09 : peeking ? 0.12 : Math.sin(t * 1.35) * 0.045,
         k
       );
     }
 
-    if (waveArmRef.current) {
-      const targetZ = peeking
-        ? -1.6
-        : -2.14 + Math.sin(t * (hovered ? 8.2 : 5.4)) * 0.4;
-      waveArmRef.current.rotation.z = THREE.MathUtils.lerp(waveArmRef.current.rotation.z, targetZ, k);
+    if (leftArmRef.current) leftArmRef.current.rotation.x = Math.sin(t * 3.4) * 0.16;
+    if (rightArmRef.current) {
+      rightArmRef.current.rotation.z = THREE.MathUtils.lerp(
+        rightArmRef.current.rotation.z,
+        peeking ? -1.48 : -0.32 - Math.abs(Math.sin(t * (hovered ? 7.8 : 4.2))) * 0.38,
+        k
+      );
     }
-    if (wingsRef.current) {
-      wingsRef.current.rotation.y = Math.sin(t * 4.2) * 0.16;
-    }
-    if (ring1Ref.current) ring1Ref.current.rotation.y += dt * (hovered ? 2.5 : 1.3);
-    if (ring2Ref.current) ring2Ref.current.rotation.z -= dt * (hovered ? 2.0 : 0.95);
-    if (shardsRef.current) shardsRef.current.rotation.y -= dt * (hovered ? 1.8 : 0.9);
+    if (wingsRef.current) wingsRef.current.rotation.y = Math.sin(t * 4.8) * 0.18;
+    if (ringRef.current) ringRef.current.rotation.z += dt * (hovered ? 2.4 : 1.15);
 
-    const blinkCycle = t % 3.2;
-    const eyeY =
-      spinTimerRef.current > 0.2 ? 0.4 : sleepy ? 0.2 : blinkCycle > 3.04 ? 0.12 : 1.0;
+    const blink = t % 3.2;
+    const eyeY = sleepy ? 0.2 : blink > 3.04 ? 0.12 : 1.0;
     if (eyeLRef.current) eyeLRef.current.scale.y = THREE.MathUtils.lerp(eyeLRef.current.scale.y, eyeY, 1 - Math.exp(-26 * dt));
     if (eyeRRef.current) eyeRRef.current.scale.y = THREE.MathUtils.lerp(eyeRRef.current.scale.y, eyeY, 1 - Math.exp(-26 * dt));
   });
 
   return (
-    <group ref={rootRef} scale={0.78}>
-      {/* Burst ring on click/slogan */}
-      <mesh ref={burstRingRef} visible={false} position={[0, 0.05, 0.15]}>
-        <torusGeometry args={[0.76, 0.03, 10, 36]} />
-        <meshBasicMaterial color="#22D3EE" transparent opacity={0} />
+    <group ref={rootRef} scale={0.92}>
+      {/* Holographic Data Ring below Babata */}
+      <mesh ref={ringRef} position={[0, -0.58, 0]} rotation={[Math.PI * 0.46, 0.1, 0]}>
+        <torusGeometry args={[0.56, 0.015, 8, 40]} />
+        <meshBasicMaterial color="#22D3EE" transparent opacity={0.72} />
       </mesh>
 
-      {/* Orbiting Holographic Data Ring + Satellite Gems */}
-      <group ref={ring1Ref} position={[0, -0.5, 0]} rotation={[0.24, 0, 0.18]}>
-        <mesh rotation={[Math.PI * 0.48, 0, 0]}>
-          <torusGeometry args={[0.56, 0.016, 10, 48]} />
-          <meshBasicMaterial color="#22D3EE" transparent opacity={0.8} />
-        </mesh>
-        <mesh position={[0.56, 0, 0]}>
-          <octahedronGeometry args={[0.056, 0]} />
-          <meshBasicMaterial color="#FBBF24" />
-        </mesh>
-        <mesh position={[-0.56, 0, 0]}>
-          <octahedronGeometry args={[0.048, 0]} />
-          <meshBasicMaterial color="#A78BFA" />
-        </mesh>
-      </group>
-
-      {/* Counter-Rotating Violet Energy Ring */}
-      <mesh ref={ring2Ref} position={[0, 0.18, -0.06]} rotation={[Math.PI * 0.4, -0.22, 0]}>
-        <torusGeometry args={[0.64, 0.012, 8, 40]} />
-        <meshBasicMaterial color="#A78BFA" transparent opacity={0.48} />
-      </mesh>
-
-      {/* 3 Floating Holographic Data Shards */}
-      <group ref={shardsRef} position={[0, 0.35, 0]}>
-        {[0, 2.1, 4.2].map((a, i) => (
-          <mesh
-            key={i}
-            position={[Math.cos(a) * 0.72, Math.sin(i * 1.4) * 0.2, Math.sin(a) * 0.72]}
-          >
-            <octahedronGeometry args={[0.048, 0]} />
-            <meshBasicMaterial color={i === 0 ? '#22D3EE' : i === 1 ? '#C084FC' : '#FBBF24'} />
-          </mesh>
-        ))}
-      </group>
-
-      {/* Mini Translucent Holographic AI Spirit Wings */}
+      {/* Multi-Feather Translucent Holographic Spirit Wings (paired with Luo Feng!) */}
       <group ref={wingsRef} position={[0, 0.08, -0.28]}>
         {[-1, 1].map((side) => (
-          <group key={side} position={[side * 0.22, 0, 0]} rotation={[0, side * -0.25, side * -0.35]}>
-            <mesh position={[side * 0.24, 0.1, 0]} rotation={[0, 0, side * -0.3]}>
-              <boxGeometry args={[0.42, 0.14, 0.025]} />
-              <meshBasicMaterial color="#22D3EE" transparent opacity={0.55} />
+          <group key={side} position={[side * 0.17, 0, 0]} rotation={[0, side * -0.22, side * -0.26]}>
+            <mesh position={[side * 0.04, 0.12, 0.02]}>
+              <octahedronGeometry args={[0.058, 0]} />
+              <meshBasicMaterial color="#22D3EE" />
             </mesh>
-            <mesh position={[side * 0.19, -0.08, 0]} rotation={[0, 0, side * 0.15]}>
-              <boxGeometry args={[0.3, 0.1, 0.02]} />
-              <meshBasicMaterial color="#A78BFA" transparent opacity={0.48} />
+            <mesh position={[side * 0.25, 0.14, 0]} rotation={[0, 0, side * -0.26]}>
+              <capsuleGeometry args={[0.048, 0.36, 6, 10]} />
+              <meshBasicMaterial color="#22D3EE" transparent opacity={0.62} />
+            </mesh>
+            <mesh position={[side * 0.21, 0.0, 0]} rotation={[0, 0, side * -0.02]}>
+              <capsuleGeometry args={[0.04, 0.28, 6, 10]} />
+              <meshBasicMaterial color="#A78BFA" transparent opacity={0.56} />
+            </mesh>
+            <mesh position={[side * 0.15, -0.13, 0]} rotation={[0, 0, side * 0.22]}>
+              <capsuleGeometry args={[0.032, 0.18, 6, 10]} />
+              <meshBasicMaterial color="#FBBF24" transparent opacity={0.48} />
             </mesh>
           </group>
         ))}
       </group>
 
-      {/* ── SCULPTED CHIBI BABATA HEAD & ANIME HAIR ── */}
-      <group ref={headRef} position={[0, 0.62, 0]}>
+      {/* ── CUTE ROUNDED CHIBI BABATA HEAD ── */}
+      <group ref={headRef} position={[0, 0.6, 0]}>
         {/* Porcelain cute face */}
         <mesh>
-          <sphereGeometry args={[0.41, 32, 28]} />
-          <meshPhysicalMaterial
-            color="#E2E8F0"
-            roughness={0.35}
-            metalness={0.05}
-            clearcoat={0.3}
-          />
+          <sphereGeometry args={[0.41, 28, 24]} />
+          <meshStandardMaterial color="#F1E6E0" roughness={0.62} />
         </mesh>
 
-        {/* Main vibrant cyan-blue hair dome */}
-        <mesh position={[0, 0.06, -0.06]}>
-          <sphereGeometry args={[0.445, 32, 24]} />
-          <meshPhysicalMaterial
-            color="#0EA5E9"
-            emissive="#1D4ED8"
-            emissiveIntensity={0.28}
-            roughness={0.25}
-            metalness={0.38}
-            clearcoat={0.9}
-          />
+        {/* Vibrant cyan-blue hair dome */}
+        <mesh position={[0, 0.08, -0.07]} scale={[1.07, 1.0, 1.05]}>
+          <sphereGeometry args={[0.43, 24, 20]} />
+          <meshStandardMaterial color="#0EA5E9" emissive="#0369A1" emissiveIntensity={0.22} roughness={0.35} metalness={0.28} />
         </mesh>
 
-        {/* Sculpted blunt anime front bangs */}
-        {[-0.22, -0.09, 0.05, 0.19].map((x, idx) => (
-          <mesh
-            key={idx}
-            position={[x, 0.24, 0.34]}
-            rotation={[0.35, 0, -x * 0.6]}
-          >
-            <coneGeometry args={[0.105, 0.28, 6]} />
+        {/* Cute blunt rounded anime bangs */}
+        {[-0.22, -0.08, 0.06, 0.2].map((x, i) => (
+          <mesh key={i} position={[x, 0.24, 0.33]} rotation={[Math.PI * 0.86, 0, -x * 0.55]}>
+            <coneGeometry args={[0.11, 0.28, 8]} />
             <meshStandardMaterial
-              color={idx % 2 === 0 ? '#38BDF8' : '#0EA5E9'}
+              color={i % 2 === 0 ? '#38BDF8' : '#0EA5E9'}
               emissive="#0284C7"
-              emissiveIntensity={0.3}
-              roughness={0.22}
-              metalness={0.35}
-            />
-          </mesh>
-        ))}
-        {/* Side framing hair locks */}
-        {[-1, 1].map((side) => (
-          <mesh
-            key={side}
-            position={[side * 0.37, -0.06, 0.18]}
-            rotation={[0.1, 0, side * 0.18]}
-          >
-            <capsuleGeometry args={[0.09, 0.34, 6, 12]} />
-            <meshStandardMaterial
-              color="#0284C7"
-              emissive="#4C1D95"
-              emissiveIntensity={0.22}
-              roughness={0.24}
-              metalness={0.35}
+              emissiveIntensity={0.28}
+              roughness={0.32}
             />
           </mesh>
         ))}
 
-        {/* Iconic Neon-Cyan Mechanical Horns with Violet Collars */}
+        {/* Side bob hair curtains */}
         {[-1, 1].map((side) => (
-          <group key={side} position={[side * 0.32, 0.38, 0.02]} rotation={[0.12, 0, side * -0.52]}>
+          <mesh key={side} position={[side * 0.37, -0.06, 0.16]} rotation={[0.08, 0, side * 0.18]}>
+            <capsuleGeometry args={[0.095, 0.34, 8, 12]} />
+            <meshStandardMaterial color="#0284C7" emissive="#4C1D95" emissiveIntensity={0.2} roughness={0.35} />
+          </mesh>
+        ))}
+
+        {/* Iconic Neon-Cyan & Violet Mechanical Horns */}
+        {[-1, 1].map((side) => (
+          <group key={side} position={[side * 0.32, 0.36, 0.02]} rotation={[0.12, 0, side * -0.5]}>
             <mesh position={[0, -0.08, 0]}>
-              <cylinderGeometry args={[0.1, 0.13, 0.1, 10]} />
-              <meshStandardMaterial color="#7C3AED" metalness={0.7} roughness={0.2} />
+              <cylinderGeometry args={[0.095, 0.12, 0.1, 12]} />
+              <meshStandardMaterial color="#7C3AED" metalness={0.68} roughness={0.25} />
             </mesh>
-            <mesh position={[0, 0.16, 0]}>
-              <coneGeometry args={[0.095, 0.44, 6]} />
-              <meshStandardMaterial
-                color="#22D3EE"
-                emissive="#06B6D4"
-                emissiveIntensity={0.62}
-                metalness={0.55}
-                roughness={0.18}
-              />
+            <mesh position={[0, 0.15, 0]}>
+              <coneGeometry args={[0.088, 0.42, 8]} />
+              <meshStandardMaterial color="#22D3EE" emissive="#06B6D4" emissiveIntensity={0.55} roughness={0.22} />
             </mesh>
           </group>
         ))}
 
-        {/* Forehead Gold Star Gem */}
-        <mesh position={[0, 0.25, 0.42]} rotation={[0, Math.PI / 4, 0]}>
-          <octahedronGeometry args={[0.065, 0]} />
+        {/* Gold forehead star gem & glowing cyan hairband arc */}
+        <mesh position={[0, 0.26, 0.18]} rotation={[0.5, 0, 0]}>
+          <torusGeometry args={[0.38, 0.014, 8, 28, Math.PI]} />
+          <meshBasicMaterial color="#22D3EE" />
+        </mesh>
+        <mesh position={[0, 0.24, 0.42]} rotation={[0, Math.PI / 4, 0]}>
+          <octahedronGeometry args={[0.066, 0]} />
           <meshBasicMaterial color="#FBBF24" />
         </mesh>
 
-        {/* Expressive Large Sparkling Eyes */}
+        {/* Pointed anime spirit ears + cyan studs */}
+        {[-1, 1].map((side) => (
+          <group key={side} position={[side * 0.41, -0.03, 0.06]} rotation={[0, 0, side * -0.4]}>
+            <mesh>
+              <coneGeometry args={[0.055, 0.16, 6]} />
+              <meshStandardMaterial color="#F1E6E0" roughness={0.62} />
+            </mesh>
+            <mesh position={[side * 0.02, -0.04, 0.03]}>
+              <sphereGeometry args={[0.022, 8, 8]} />
+              <meshBasicMaterial color="#22D3EE" />
+            </mesh>
+          </group>
+        ))}
+
+        {/* Playful smug smile */}
+        <mesh position={[0, -0.17, 0.39]} rotation={[0, 0, Math.PI]}>
+          <torusGeometry args={[0.05, 0.01, 6, 14, Math.PI]} />
+          <meshBasicMaterial color="#9D5C6E" />
+        </mesh>
+
+        {/* Big sparkling anime eyes with dual catchlights */}
         <group ref={eyeLRef} position={[-0.145, -0.02, 0.39]}>
           <mesh>
-            <capsuleGeometry args={[0.06, 0.055, 8, 14]} />
+            <capsuleGeometry args={[0.064, 0.054, 8, 12]} />
             <meshBasicMaterial color="#0F172A" />
           </mesh>
-          <mesh position={[0, -0.008, 0.032]}>
-            <capsuleGeometry args={[0.044, 0.036, 8, 12]} />
+          <mesh position={[0, -0.01, 0.035]}>
+            <capsuleGeometry args={[0.045, 0.036, 8, 10]} />
             <meshBasicMaterial color="#22D3EE" />
           </mesh>
           <mesh position={[0.024, 0.032, 0.064]}>
-            <sphereGeometry args={[0.02, 8, 8]} />
+            <sphereGeometry args={[0.022, 8, 8]} />
             <meshBasicMaterial color="#FFFFFF" />
+          </mesh>
+          <mesh position={[-0.02, -0.028, 0.062]}>
+            <sphereGeometry args={[0.012, 6, 6]} />
+            <meshBasicMaterial color="#E0F2FE" />
           </mesh>
         </group>
         <group ref={eyeRRef} position={[0.145, -0.02, 0.39]}>
           <mesh>
-            <capsuleGeometry args={[0.06, 0.055, 8, 14]} />
+            <capsuleGeometry args={[0.064, 0.054, 8, 12]} />
             <meshBasicMaterial color="#0F172A" />
           </mesh>
-          <mesh position={[0, -0.008, 0.032]}>
-            <capsuleGeometry args={[0.044, 0.036, 8, 12]} />
+          <mesh position={[0, -0.01, 0.035]}>
+            <capsuleGeometry args={[0.045, 0.036, 8, 10]} />
             <meshBasicMaterial color="#22D3EE" />
           </mesh>
           <mesh position={[0.024, 0.032, 0.064]}>
-            <sphereGeometry args={[0.02, 8, 8]} />
+            <sphereGeometry args={[0.022, 8, 8]} />
             <meshBasicMaterial color="#FFFFFF" />
+          </mesh>
+          <mesh position={[-0.02, -0.028, 0.062]}>
+            <sphereGeometry args={[0.012, 6, 6]} />
+            <meshBasicMaterial color="#E0F2FE" />
           </mesh>
         </group>
 
-        {/* Cute soft violet blush ticks */}
+        {/* Cute soft violet blush */}
         <mesh position={[-0.24, -0.1, 0.34]}>
-          <sphereGeometry args={[0.034, 8, 8]} />
-          <meshBasicMaterial color="#C084FC" transparent opacity={0.55} />
+          <sphereGeometry args={[0.036, 8, 8]} />
+          <meshBasicMaterial color="#C084FC" transparent opacity={0.5} />
         </mesh>
         <mesh position={[0.24, -0.1, 0.34]}>
-          <sphereGeometry args={[0.034, 8, 8]} />
-          <meshBasicMaterial color="#C084FC" transparent opacity={0.55} />
+          <sphereGeometry args={[0.036, 8, 8]} />
+          <meshBasicMaterial color="#C084FC" transparent opacity={0.5} />
         </mesh>
       </group>
 
-      {/* ── GALAXY BODYSUIT & SPIRIT CLOAK ── */}
-      {/* Metallic Gold Choker Collar */}
+      {/* Gold choker */}
       <mesh position={[0, 0.2, 0]} rotation={[Math.PI / 2, 0, 0]}>
-        <torusGeometry args={[0.22, 0.032, 10, 24]} />
-        <meshStandardMaterial color="#FBBF24" metalness={0.82} roughness={0.16} />
+        <torusGeometry args={[0.21, 0.028, 8, 22]} />
+        <meshStandardMaterial color="#FBBF24" metalness={0.8} roughness={0.2} />
       </mesh>
-      {/* Tapered Indigo Galaxy Dress/Cloak */}
-      <mesh position={[0, -0.2, 0]} rotation={[Math.PI, 0, 0]}>
-        <coneGeometry args={[0.37, 0.88, 22]} />
-        <meshPhysicalMaterial
-          color="#1E1B4B"
-          emissive="#4C1D95"
-          emissiveIntensity={0.4}
-          roughness={0.18}
-          metalness={0.55}
-          clearcoat={0.95}
-        />
+
+      {/* Galaxy bodysuit cyan seam lines, gold star clasp & spirit skirt */}
+      <mesh position={[0, -0.18, 0]} rotation={[Math.PI, 0, 0]}>
+        <coneGeometry args={[0.35, 0.84, 22]} />
+        <meshStandardMaterial color="#1E1B4B" emissive="#4C1D95" emissiveIntensity={0.35} roughness={0.32} metalness={0.45} />
       </mesh>
-      {/* Glowing Cyan Hemline Ring */}
-      <mesh position={[0, -0.58, 0]} rotation={[Math.PI / 2, 0, 0]}>
-        <torusGeometry args={[0.33, 0.018, 8, 32]} />
+      <mesh position={[-0.1, -0.04, 0.25]} rotation={[0, 0, 0.26]}>
+        <boxGeometry args={[0.024, 0.32, 0.02]} />
         <meshBasicMaterial color="#22D3EE" />
       </mesh>
-      {/* Chest Cyber-Core Diamond */}
-      <mesh position={[0, 0.0, 0.29]} rotation={[0, Math.PI / 4, 0]}>
-        <octahedronGeometry args={[0.095, 0]} />
+      <mesh position={[0.1, -0.04, 0.25]} rotation={[0, 0, -0.26]}>
+        <boxGeometry args={[0.024, 0.32, 0.02]} />
+        <meshBasicMaterial color="#22D3EE" />
+      </mesh>
+      <mesh position={[0, -0.24, 0]} rotation={[Math.PI / 2, 0, 0]}>
+        <torusGeometry args={[0.22, 0.022, 8, 22]} />
+        <meshStandardMaterial color="#FBBF24" metalness={0.8} roughness={0.2} />
+      </mesh>
+      <mesh position={[0, -0.54, 0]} rotation={[Math.PI / 2, 0, 0]}>
+        <torusGeometry args={[0.31, 0.016, 8, 28]} />
+        <meshBasicMaterial color="#22D3EE" />
+      </mesh>
+      <mesh position={[0, 0.02, 0.27]} rotation={[0, Math.PI / 4, 0]}>
+        <octahedronGeometry args={[0.088, 0]} />
         <meshBasicMaterial color="#22D3EE" />
       </mesh>
 
-      {/* Left Spirit Arm */}
-      <mesh position={[-0.36, -0.12, 0.07]} rotation={[0.25, 0, 0.32]}>
-        <capsuleGeometry args={[0.068, 0.22, 8, 12]} />
-        <meshStandardMaterial
-          color="#A78BFA"
-          emissive="#7C3AED"
-          emissiveIntensity={0.35}
-          roughness={0.22}
-          metalness={0.48}
-        />
-      </mesh>
-
-      {/* Right Waving / Pointing Spirit Arm */}
-      <group ref={waveArmRef} position={[0.34, 0.06, 0]}>
-        <mesh position={[0, -0.19, 0.06]}>
-          <capsuleGeometry args={[0.068, 0.22, 8, 12]} />
-          <meshStandardMaterial
-            color="#A78BFA"
-            emissive="#7C3AED"
-            emissiveIntensity={0.35}
-            roughness={0.22}
-            metalness={0.48}
-          />
+      {/* Left Arm */}
+      <group ref={leftArmRef} position={[-0.31, 0.06, 0]}>
+        <mesh position={[-0.03, -0.18, 0.04]}>
+          <capsuleGeometry args={[0.065, 0.22, 8, 10]} />
+          <meshStandardMaterial color="#7C3AED" emissive="#5B21B6" emissiveIntensity={0.3} roughness={0.35} />
         </mesh>
-        <mesh position={[0, -0.34, 0.06]}>
-          <sphereGeometry args={[0.078, 12, 12]} />
-          <meshBasicMaterial color="#22D3EE" />
+        <mesh position={[-0.03, -0.32, 0.04]}>
+          <sphereGeometry args={[0.068, 10, 10]} />
+          <meshStandardMaterial color="#F1E6E0" roughness={0.62} />
+        </mesh>
+      </group>
+
+      {/* Right Arm */}
+      <group ref={rightArmRef} position={[0.31, 0.06, 0]}>
+        <mesh position={[0.03, -0.18, 0.04]}>
+          <capsuleGeometry args={[0.065, 0.22, 8, 10]} />
+          <meshStandardMaterial color="#7C3AED" emissive="#5B21B6" emissiveIntensity={0.3} roughness={0.35} />
+        </mesh>
+        <mesh position={[0.03, -0.32, 0.04]}>
+          <sphereGeometry args={[0.068, 10, 10]} />
+          <meshStandardMaterial color="#F1E6E0" roughness={0.62} />
         </mesh>
       </group>
     </group>
@@ -844,7 +755,7 @@ export const ActionFigure3D: React.FC<FigureProps> = ({
   sleepy = false,
   burstId = 0,
 }) => {
-  const [tabVisible, setTabVisible] = React.useState(
+  const [tabVisible, setTabVisible] = useState(
     () => (typeof document === 'undefined' ? true : !document.hidden)
   );
   useEffect(() => {
@@ -854,52 +765,63 @@ export const ActionFigure3D: React.FC<FigureProps> = ({
   }, []);
 
   return (
-    <div className="pointer-events-none h-full w-full overflow-hidden">
+    <div
+      className="pointer-events-none relative h-full w-full shrink-0 overflow-hidden"
+      style={{
+        width: '100%',
+        height: '100%',
+        maxWidth: '100%',
+        maxHeight: '100%',
+        contain: 'strict',
+      }}
+    >
       <FigureBoundary>
         <Suspense fallback={null}>
           <Canvas
             frameloop={tabVisible && !reducedMotion ? 'always' : 'demand'}
-            dpr={[1, 1.5]}
-            camera={{ position: [0, 0.1, 3.25], fov: 36 }}
+            dpr={[1, 1.25]}
+            style={{
+              position: 'absolute',
+              inset: 0,
+              width: '100%',
+              height: '100%',
+              display: 'block',
+            }}
+            camera={{ position: [0, 0.14, 3.65], fov: 35 }}
             gl={{
               antialias: true,
               alpha: true,
-              powerPreference: 'default',
+              powerPreference: 'low-power',
             }}
           >
-          <hemisphereLight
-            color={isLight ? '#FFFFFF' : '#E0F2FE'}
-            groundColor={isLight ? '#CBD5E1' : '#312E81'}
-            intensity={isLight ? 1.1 : 0.75}
-          />
-          <directionalLight position={[3, 4, 4]} intensity={1.85} color="#FFFFFF" />
-          <pointLight
-            position={[-2.2, 1.3, 2.2]}
-            intensity={isLight ? 4.5 : 8.5}
-            color={isLight ? '#059669' : '#22D3EE'}
-          />
-          <pointLight
-            position={[2.2, -1.2, -1.4]}
-            intensity={isLight ? 3 : 5.5}
-            color={isLight ? '#38BDF8' : '#A78BFA'}
-          />
-          {isLight ? (
-            <LuoFeng3D
-              reducedMotion={reducedMotion}
-              hovered={hovered}
-              peeking={peeking}
-              sleepy={sleepy}
-              burstId={burstId}
+            <hemisphereLight
+              color={isLight ? '#FFFFFF' : '#E0F2FE'}
+              groundColor={isLight ? '#CBD5E1' : '#312E81'}
+              intensity={isLight ? 1.1 : 0.8}
             />
-          ) : (
-            <Babata3D
-              reducedMotion={reducedMotion}
-              hovered={hovered}
-              peeking={peeking}
-              sleepy={sleepy}
-              burstId={burstId}
+            <directionalLight position={[3, 4, 4]} intensity={1.45} color="#FFFFFF" />
+            <directionalLight
+              position={[-3, 1, -2]}
+              intensity={0.55}
+              color={isLight ? '#FBBF24' : '#22D3EE'}
             />
-          )}
+            {isLight ? (
+              <LuoFengChibi3D
+                reducedMotion={reducedMotion}
+                hovered={hovered}
+                peeking={peeking}
+                sleepy={sleepy}
+                burstId={burstId}
+              />
+            ) : (
+              <BabataChibi3D
+                reducedMotion={reducedMotion}
+                hovered={hovered}
+                peeking={peeking}
+                sleepy={sleepy}
+                burstId={burstId}
+              />
+            )}
           </Canvas>
         </Suspense>
       </FigureBoundary>

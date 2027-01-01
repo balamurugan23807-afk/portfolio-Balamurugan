@@ -199,29 +199,17 @@ export const PortfolioBot: React.FC<PortfolioBotProps> = ({ onOpenResume }) => {
   const customBubbleTimerRef = useRef<number | null>(null);
   const prevThemeRef = useRef<boolean>(isLight);
 
-  const speakLine = (text: string) => {
-    if (!voiceOn || typeof window === 'undefined' || !('speechSynthesis' in window)) return;
-    try {
-      window.speechSynthesis.cancel();
-      const clean = text.replace(/[^\w\s.,!?'"’\-—/]/g, '').trim();
-      if (!clean) return;
-      const u = new SpeechSynthesisUtterance(clean);
-      u.rate = isLight ? 1.02 : 1.1;
-      u.pitch = isLight ? 1.0 : 1.24;
-      u.volume = 0.72;
-      window.speechSynthesis.speak(u);
-    } catch {
-      // ignore synthesis errors
-    }
+  const speakLine = (text: string, modeIsLight = isLight) => {
+    speakUtterance(text, modeIsLight, false);
   };
 
-  // Celebrate Light <-> Dark theme shifts with a spin-hop & theme line
+  // Celebrate Light <-> Dark theme shifts concisely
   useEffect(() => {
     if (prevThemeRef.current === isLight) return;
     prevThemeRef.current = isLight;
     if (minimized) return;
     flashBubble(
-      isLight ? 'Light armor online! ⚡' : 'Dark spirit online! ✦',
+      isLight ? 'Light mode • Luo Feng ready.' : 'Dark mode • Babata ready.',
       2800
     );
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -250,7 +238,7 @@ export const PortfolioBot: React.FC<PortfolioBotProps> = ({ onOpenResume }) => {
     };
   }, [prefersReducedMotion, open, minimized]);
 
-  const flashBubble = (text: string, ms = 3600) => {
+  const flashBubble = (text: string, ms = 4200) => {
     setCustomBubble(text);
     setBubbleDismissed(false);
     setPeeking(true);
@@ -259,6 +247,7 @@ export const PortfolioBot: React.FC<PortfolioBotProps> = ({ onOpenResume }) => {
     customBubbleTimerRef.current = window.setTimeout(() => {
       setCustomBubble(null);
       setPeeking(false);
+      setBubbleDismissed(true);
     }, ms);
   };
 
@@ -269,8 +258,8 @@ export const PortfolioBot: React.FC<PortfolioBotProps> = ({ onOpenResume }) => {
     } else {
       flashBubble(
         isLight
-          ? 'Thanks for bringing me back! ⚡'
-          : "I knew you wouldn't leave me off! ✦"
+          ? 'Guide restored — happy exploring.'
+          : 'Back online — ready to guide.'
       );
     }
     try {
@@ -286,6 +275,127 @@ export const PortfolioBot: React.FC<PortfolioBotProps> = ({ onOpenResume }) => {
     };
   }, []);
 
+  // Context-aware cursor guidance: point out each key card/CTA cleanly ONCE (never repeats)
+  const seenHintsRef = useRef<Set<string>>(new Set());
+  const seenStagesRef = useRef<Set<LivingStageId>>(new Set());
+  const lastHintTimeRef = useRef<number>(0);
+
+  useEffect(() => {
+    if (open || minimized || prefersReducedMotion) return;
+
+    const resolveHint = (el: HTMLElement): { key: string; light: string; dark: string } | null => {
+      const container = el.closest(
+        'article, section, a, button, [role="button"], [data-cursor-hint]'
+      ) as HTMLElement | null;
+      if (!container) return null;
+      if (container.closest('[data-testid="portfolio-bot-trigger"], [data-testid="portfolio-bot-drawer"]')) {
+        return null;
+      }
+
+      const txt = (container.textContent || '').toLowerCase();
+      const aria = (container.getAttribute('aria-label') || '').toLowerCase();
+
+      if (aria.includes('portrait') || txt.includes('a thought in depth')) {
+        return {
+          key: 'portrait',
+          light: 'Click portrait to view the philosophy quote.',
+          dark: 'Click portrait to reveal the depth quote.',
+        };
+      }
+      if (txt.includes('download resume')) {
+        return {
+          key: 'resume',
+          light: 'Opens the 1-page resume preview & PDF download.',
+          dark: 'Opens the verified 1-page resume preview.',
+        };
+      }
+      if (txt.includes('querymind') || txt.includes('explain')) {
+        return {
+          key: 'querymind',
+          light: "Toggle 'After Index': EXPLAIN drops 142ms → 1.8ms.",
+          dark: "Toggle 'After Index' to compare 142ms vs 1.8ms.",
+        };
+      }
+      if (txt.includes('study planner') || txt.includes('simulate prompt')) {
+        return {
+          key: 'planner',
+          light: "Click 'Simulate Prompt → Schedule' to run the flow.",
+          dark: "Click 'Simulate Prompt → Schedule' to test n8n.",
+        };
+      }
+      if (txt.includes('career path generator') || txt.includes('pathforge') || txt.includes('live demo')) {
+        return {
+          key: 'pathforge',
+          light: 'PathForge opens live on Netlify.',
+          dark: 'Live Netlify deployment available for PathForge.',
+        };
+      }
+      if (txt.includes('sign language')) {
+        return {
+          key: 'sign',
+          light: 'Python, MediaPipe & CVZone 21-point hand tracking.',
+          dark: '21-landmark real-time recognition via MediaPipe.',
+        };
+      }
+      if (txt.includes('smart farming') || txt.includes('esp32')) {
+        return {
+          key: 'iot',
+          light: 'ESP32, DHT11 sensors with Blynk & Telegram alerts.',
+          dark: 'ESP32 telemetry paired with Blynk & Telegram alerts.',
+        };
+      }
+      if (container.closest('#skills') && (el.tagName === 'CANVAS' || txt.includes('astrolabe'))) {
+        return {
+          key: 'astrolabe',
+          light: 'Drag the Astrolabe rings or select a skill pill.',
+          dark: 'Rotate the 3D Astrolabe or filter by skill.',
+        };
+      }
+      if (container.closest('#experience')) {
+        return {
+          key: 'experience',
+          light: '3 verified internships: R2C, Zeboto & Neelavath.',
+          dark: 'R2C Academy, Zeboto & Neelavath internships.',
+        };
+      }
+      if (container.closest('#leadership')) {
+        return {
+          key: 'leadership',
+          light: 'Led 3 workshops: VS Code, LinkedIn & Security.',
+          dark: '3 campus technical workshops facilitated.',
+        };
+      }
+      if (container.closest('#vault') && (txt.includes('nptel') || txt.includes('certificate'))) {
+        return {
+          key: 'vault-nptel',
+          light: '9 verified certificates — click any to inspect.',
+          dark: 'Includes NPTEL Cloud (84% Elite) — click to zoom.',
+        };
+      }
+      return null;
+    };
+
+    const onOver = (e: MouseEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (!target) return;
+      const hint = resolveHint(target);
+      if (!hint) return;
+      // Stop repeating once a card/section tip has been shown once
+      if (seenHintsRef.current.has(hint.key)) return;
+      const now = Date.now();
+      if (now - lastHintTimeRef.current < 2600) return;
+      seenHintsRef.current.add(hint.key);
+      lastHintTimeRef.current = now;
+      const msg = isLight ? hint.light : hint.dark;
+      flashBubble(msg, 4600);
+      speakLine(msg);
+    };
+
+    document.addEventListener('mouseover', onOver, { passive: true });
+    return () => document.removeEventListener('mouseover', onOver);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isLight, open, minimized, prefersReducedMotion]);
+
   // Smooth spring-damped playful roaming & banking as you scroll
   const rawFloatY = useTransform(scrollY, (y) =>
     prefersReducedMotion ? 0 : Math.sin(y * 0.008) * 24
@@ -293,112 +403,106 @@ export const PortfolioBot: React.FC<PortfolioBotProps> = ({ onOpenResume }) => {
   const rawDriftX = useTransform(scrollY, (y) =>
     prefersReducedMotion ? 0 : Math.cos(y * 0.006) * 8
   );
-  const rawTilt = useTransform(scrollY, (y) =>
-    prefersReducedMotion ? 0 : Math.sin(y * 0.009) * 9
-  );
   const botFloatY = useSpring(rawFloatY, { stiffness: 160, damping: 24 });
   const botDriftX = useSpring(rawDriftX, { stiffness: 160, damping: 24 });
-  const botTilt = useSpring(rawTilt, { stiffness: 180, damping: 22 });
 
   const botName = isLight ? 'Luo Feng' : 'Babata';
-  const botRole = isLight ? 'Light Armor Companion' : 'Dark Spirit Companion';
+  const botRole = isLight ? 'Light Guide • Balamurugan S' : 'Dark Guide • Balamurugan S';
 
+  // Ultra-concise, strictly grounded pointers mapped to each section (zero clutter, zero lag)
   const SECTION_SLOGANS: Record<LivingStageId, string[]> = isLight
     ? {
         top: [
-          'Hey! Welcome in — I’m Luo Feng.',
-          'Pointing you to Projects ↙',
-          'Build. Explore. Improve. ⚡',
+          'B.E. CSE • 9.22 CGPA',
+          'Click portrait for the quote',
+          '5 Projects • 3 Internships',
         ],
         story: [
-          'Stay curious, keep shipping!',
-          'Every build teaches something new.',
-          'Discipline beats luck.',
+          'Build • Explore • Improve',
+          'Jai Shriram Engineering College',
         ],
         experience: [
-          '3 internships • Real systems',
-          'Shipped beyond classrooms.',
-          'Learn fast, build cleaner.',
+          'R2C • Zeboto • Neelavath',
+          '3 Engineering Internships',
         ],
         projects: [
-          'QueryMind: 142ms → 1.8ms!',
-          'Live PathForge demo inside ✨',
-          'n8n • Vision • IoT • SQL',
+          'QueryMind: 142ms → 1.8ms',
+          'Live PathForge demo inside',
+          'Try the n8n Study Planner',
         ],
         skills: [
-          'Java • Python • SQL • AI',
-          'Drag the 3D Astrolabe!',
-          'Verified stack only.',
+          'Drag the 3D Astrolabe',
+          'Java • Python • SQL • n8n • IoT',
         ],
         leadership: [
-          'Lift others as you climb ✨',
-          '3 workshops led & taught.',
-          'Share knowledge, grow twice.',
+          '3 Student Workshops Led',
         ],
         vault: [
-          'Proof over promises!',
-          'NPTEL Elite Cloud: 84% 🏆',
-          '9 verified credentials.',
+          '9 Verified Certificates',
+          'NPTEL Elite Cloud: 84%',
         ],
         connect: [
-          'Say hi or grab the Resume ↙',
-          'Open for internships & collabs.',
-          'Click me anytime to chat!',
+          'Resume & Contact Ready',
         ],
       }
     : {
         top: [
-          'Hey, traveler! ✦ I’m Babata.',
-          'Tap Projects or chat with me ↙',
-          'Never stop evolving.',
+          'Explore Projects or Resume',
+          'Click portrait for the quote',
+          '9.22 CGPA • CS Engineering',
         ],
         story: [
-          'Every bug teaches mastery.',
-          'Curious minds ship faster.',
-          'Stay hungry, stay humble.',
+          'Build → Explore → Improve',
+          "B.E. CSE '28 • Kaniyur",
         ],
         experience: [
-          'Battle-tested in 3 teams.',
-          'Real teams, real code.',
-          'Craft sharpened daily.',
+          '3 Industry Internships',
+          'R2C • Zeboto • Neelavath',
         ],
         projects: [
-          'QueryMind • n8n • Live demos',
-          'SQL tuned: 142ms → 1.8ms!',
-          'Try the live PathForge link!',
+          'PathForge is live on Netlify',
+          'QueryMind SQL Cost Optimizer',
+          'Simulate the Study Planner Flow',
         ],
         skills: [
-          'Spin the Astrolabe, warrior!',
-          'Java • Python • SQL • IoT',
-          'Zero hype, pure verified stack.',
+          'Spin the 3D Astrolabe',
+          'Verified Stack • 5 Domains',
         ],
         leadership: [
-          'Guide, build, repeat.',
-          'Led 3 student tech initiatives.',
-          'Strong teams build bigger.',
+          'Workshops & Mentorship',
         ],
         vault: [
-          'Verified credentials only!',
-          'NPTEL Elite Cloud: 84% ✦',
-          '9 proofs in the vault.',
+          'Inspect 9 Credentials',
+          'NPTEL Cloud: 84% Elite',
         ],
         connect: [
-          'Open Resume or drop a message ↙',
-          'Ready for the next quest.',
-          'Let’s ship something epic!',
+          'Email • GitHub • Resume PDF',
         ],
       };
 
-  const stageSlogans = SECTION_SLOGANS[activeStage] ?? ['Tap me anytime!'];
+  const stageSlogans = SECTION_SLOGANS[activeStage] ?? ['Tap to open guide'];
   const currentQuip = customBubble ?? stageSlogans[sloganIndex % stageSlogans.length];
 
-  // Playfully peek out whenever the user enters a new section
+  // Show each section greeting once when first reached, then auto-hide after 5.2s
   useEffect(() => {
+    if (seenStagesRef.current.has(activeStage)) {
+      setPeeking(true);
+      const t = window.setTimeout(() => setPeeking(false), 1400);
+      return () => window.clearTimeout(t);
+    }
+    seenStagesRef.current.add(activeStage);
     setBubbleDismissed(false);
     setSloganIndex(0);
     setPeeking(true);
-    const t = window.setTimeout(() => setPeeking(false), 1800);
-    return () => window.clearTimeout(t);
+    const line = (SECTION_SLOGANS[activeStage] ?? [])[0];
+    if (line) speakLine(line);
+    const stopPeek = window.setTimeout(() => setPeeking(false), 1800);
+    const autoHide = window.setTimeout(() => setBubbleDismissed(true), 5200);
+    return () => {
+      window.clearTimeout(stopPeek);
+      window.clearTimeout(autoHide);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeStage]);
   const [input, setInput] = useState('');
   const [typing, setTyping] = useState(false);
@@ -408,6 +512,57 @@ export const PortfolioBot: React.FC<PortfolioBotProps> = ({ onOpenResume }) => {
   const inputRef = useRef<HTMLInputElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const replyTimerRef = useRef<number | null>(null);
+  const voicesRef = useRef<SpeechSynthesisVoice[]>([]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
+    const syncVoices = () => {
+      voicesRef.current = window.speechSynthesis.getVoices();
+    };
+    syncVoices();
+    window.speechSynthesis.addEventListener?.('voiceschanged', syncVoices);
+    return () => window.speechSynthesis.removeEventListener?.('voiceschanged', syncVoices);
+  }, []);
+
+  const speakUtterance = (text: string, modeIsLight: boolean, forceSpeak = false) => {
+    if (!forceSpeak && !voiceOn) return;
+    if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
+    try {
+      window.speechSynthesis.cancel();
+      const clean = text
+        .replace(/[^\w\s.,!?'"’\-—/•→]/g, '')
+        .replace(/[•→]/g, ', ')
+        .trim();
+      if (!clean) return;
+      const u = new SpeechSynthesisUtterance(clean);
+      const allVoices =
+        voicesRef.current.length > 0 ? voicesRef.current : window.speechSynthesis.getVoices();
+      const voices = allVoices.filter((v) => v.lang.startsWith('en'));
+
+      // Chrome's "Google US English" is female; Microsoft David/Mark are male; Aria/Zira are female
+      const femaleRe =
+        /google uk english female|google us english|aria|jenny|ava|emma|sonia|libby|zira|hazel|samantha|victoria|karen|susan|female/i;
+      const maleRe =
+        /google uk english male|david|guy|ryan|mark|daniel|andrew|brian|christopher|eric|george|male/i;
+
+      const picked = modeIsLight
+        ? voices.find((v) => maleRe.test(v.name) && /natural|online|google/i.test(v.name)) ??
+          voices.find((v) => maleRe.test(v.name)) ??
+          voices.find((v) => !femaleRe.test(v.name))
+        : voices.find((v) => femaleRe.test(v.name) && /natural|online|google/i.test(v.name)) ??
+          voices.find((v) => femaleRe.test(v.name)) ??
+          voices[1] ??
+          voices[0];
+
+      if (picked) u.voice = picked;
+      u.rate = modeIsLight ? 0.96 : 1.02;
+      u.pitch = modeIsLight ? 0.92 : 1.2;
+      u.volume = 0.65;
+      window.speechSynthesis.speak(u);
+    } catch {
+      // ignore synthesis errors
+    }
+  };
 
   useEffect(() => {
     scrollEndRef.current?.scrollIntoView({ behavior: prefersReducedMotion ? 'auto' : 'smooth' });
@@ -512,7 +667,7 @@ export const PortfolioBot: React.FC<PortfolioBotProps> = ({ onOpenResume }) => {
         style={{ y: open ? 0 : botFloatY, x: open ? 0 : botDriftX }}
         className="fixed bottom-[max(5.85rem,calc(env(safe-area-inset-bottom)+5.25rem))] right-2.5 z-40 flex flex-col items-end sm:bottom-[max(1.25rem,env(safe-area-inset-bottom))] sm:right-5"
       >
-        {/* Anime-style compact dialogue pop-up box — click cycles slogans & triggers spin-hop */}
+        {/* Refined editorial speech card paired cleanly above the 3D figurine */}
         <AnimatePresence mode="wait">
           {!open && !bubbleDismissed && (
             <motion.button
@@ -526,24 +681,24 @@ export const PortfolioBot: React.FC<PortfolioBotProps> = ({ onOpenResume }) => {
                 speakLine(stageSlogans[nextIdx]);
               }}
               aria-label="Next companion slogan"
-              initial={prefersReducedMotion ? false : { opacity: 0, y: 6, scale: 0.9 }}
+              initial={prefersReducedMotion ? false : { opacity: 0, y: 6, scale: 0.94 }}
               animate={{ opacity: 1, y: 0, scale: 1 }}
-              exit={{ opacity: 0, y: -4, scale: 0.92 }}
+              exit={{ opacity: 0, y: -3, scale: 0.95 }}
               transition={SPATIAL_SPRING}
-              className="relative z-10 mb-3 hidden max-w-[205px] cursor-pointer flex-col items-start rounded-xl border border-[var(--border-hairline-strong)] bg-[var(--bg-surface)]/95 px-2.5 py-1.5 text-left shadow-md backdrop-blur-md transition-colors hover:border-[var(--accent-emerald-border)] active:scale-[0.96] sm:inline-flex"
+              className={`group/bubble relative z-10 mb-2 hidden cursor-pointer items-center gap-2 rounded-full border px-3 py-1.5 text-left backdrop-blur-xl transition-colors active:scale-[0.97] sm:inline-flex ${
+                isLight
+                  ? 'border-emerald-500/25 bg-[#FAFBFD]/92 shadow-[0_8px_22px_-8px_rgba(5,150,105,0.16)] hover:border-emerald-500/50'
+                  : 'border-cyan-400/25 bg-[#12161C]/90 shadow-[0_8px_24px_-8px_rgba(34,211,238,0.2)] hover:border-cyan-400/50'
+              }`}
             >
-              <span className="flex w-full items-center justify-between gap-2 font-mono text-[8.5px] font-bold uppercase tracking-[0.14em] text-[var(--accent-emerald)]">
-                <span>{botName}</span>
-                <Sparkles className="h-2.5 w-2.5 shrink-0" />
-              </span>
-              <span className="mt-0.5 text-[10.5px] font-medium leading-snug text-[var(--text-primary)]">
+              <span
+                className={`h-1.5 w-1.5 shrink-0 rounded-full ${
+                  isLight ? 'bg-emerald-600' : 'bg-cyan-400'
+                }`}
+              />
+              <span className="font-mono text-[10.5px] font-medium tracking-tight text-[var(--text-primary)]">
                 {currentQuip}
               </span>
-              {/* Subtle anime speech pointer tail */}
-              <span
-                aria-hidden="true"
-                className="absolute -bottom-[5px] right-7 h-2.5 w-2.5 rotate-45 border-b border-r border-[var(--border-hairline-strong)] bg-[var(--bg-surface)]"
-              />
             </motion.button>
           )}
         </AnimatePresence>
@@ -561,17 +716,18 @@ export const PortfolioBot: React.FC<PortfolioBotProps> = ({ onOpenResume }) => {
           aria-expanded={open}
           aria-label={open ? 'Close portfolio guide' : `Chat with ${botName}`}
           data-testid="portfolio-bot-trigger"
-          whileHover={prefersReducedMotion ? undefined : { scale: 1.08, y: -4 }}
-          whileTap={prefersReducedMotion ? undefined : { scale: 0.92 }}
+          whileHover={prefersReducedMotion ? undefined : { scale: 1.06, y: -2 }}
+          whileTap={prefersReducedMotion ? undefined : { scale: 0.94 }}
           transition={SPATIAL_SPRING}
-          className="group relative flex h-[78px] w-[72px] items-center justify-center focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-emerald)] sm:h-[88px] sm:w-[82px]"
+          className="group relative flex h-[74px] w-[70px] shrink-0 items-center justify-center overflow-hidden rounded-2xl focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-emerald)] sm:h-[82px] sm:w-[76px]"
+          style={{ contain: 'strict' }}
         >
           {open ? (
-            <span className="flex h-11 w-11 items-center justify-center rounded-full border border-[var(--border-hairline-strong)] bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-lg">
+            <span className="flex h-10 w-10 items-center justify-center rounded-full border border-[var(--border-hairline-strong)] bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-lg">
               <X className="h-4 w-4" />
             </span>
           ) : (
-            <motion.div style={{ rotate: botTilt }}>
+            <div className="relative h-full w-full shrink-0 overflow-hidden">
               <ActionFigure3D
                 isLight={isLight}
                 reducedMotion={prefersReducedMotion}
@@ -580,7 +736,7 @@ export const PortfolioBot: React.FC<PortfolioBotProps> = ({ onOpenResume }) => {
                 sleepy={sleepy}
                 burstId={burstId}
               />
-            </motion.div>
+            </div>
           )}
         </motion.button>
       </motion.div>
@@ -624,19 +780,12 @@ export const PortfolioBot: React.FC<PortfolioBotProps> = ({ onOpenResume }) => {
                   onClick={() => {
                     const next = !voiceOn;
                     setVoiceOn(next);
-                    if (next && 'speechSynthesis' in window) {
-                      try {
-                        window.speechSynthesis.cancel();
-                        const u = new SpeechSynthesisUtterance(
-                          isLight ? 'Hey! I am Luo Feng.' : 'Hey traveler! I am Babata.'
-                        );
-                        u.rate = isLight ? 1.02 : 1.1;
-                        u.pitch = isLight ? 1.0 : 1.24;
-                        u.volume = 0.72;
-                        window.speechSynthesis.speak(u);
-                      } catch {
-                        // ignore
-                      }
+                    if (next) {
+                      speakUtterance(
+                        isLight ? 'Hi, I am Luo Feng.' : 'Hi! I am Babata.',
+                        isLight,
+                        true
+                      );
                     } else if ('speechSynthesis' in window) {
                       window.speechSynthesis.cancel();
                     }
