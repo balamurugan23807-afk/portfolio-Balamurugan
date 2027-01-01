@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion, useScroll, useSpring, useTransform } from 'framer-motion';
-import { ArrowUpRight, EyeOff, RotateCcw, Send, Sparkles, X } from 'lucide-react';
+import { ArrowUpRight, EyeOff, RotateCcw, Send, Sparkles, Volume2, VolumeX, X } from 'lucide-react';
 import {
   EXPERIENCES,
   PROFILE,
@@ -194,9 +194,26 @@ export const PortfolioBot: React.FC<PortfolioBotProps> = ({ onOpenResume }) => {
   const [burstId, setBurstId] = useState(0);
   const [sloganIndex, setSloganIndex] = useState(0);
   const [sleepy, setSleepy] = useState(false);
+  const [voiceOn, setVoiceOn] = useState(false);
   const [customBubble, setCustomBubble] = useState<string | null>(null);
   const customBubbleTimerRef = useRef<number | null>(null);
   const prevThemeRef = useRef<boolean>(isLight);
+
+  const speakLine = (text: string) => {
+    if (!voiceOn || typeof window === 'undefined' || !('speechSynthesis' in window)) return;
+    try {
+      window.speechSynthesis.cancel();
+      const clean = text.replace(/[^\w\s.,!?'"’\-—/]/g, '').trim();
+      if (!clean) return;
+      const u = new SpeechSynthesisUtterance(clean);
+      u.rate = isLight ? 1.02 : 1.1;
+      u.pitch = isLight ? 1.0 : 1.24;
+      u.volume = 0.72;
+      window.speechSynthesis.speak(u);
+    } catch {
+      // ignore synthesis errors
+    }
+  };
 
   // Celebrate Light <-> Dark theme shifts with a spin-hop & theme line
   useEffect(() => {
@@ -495,26 +512,38 @@ export const PortfolioBot: React.FC<PortfolioBotProps> = ({ onOpenResume }) => {
         style={{ y: open ? 0 : botFloatY, x: open ? 0 : botDriftX }}
         className="fixed bottom-[max(5.85rem,calc(env(safe-area-inset-bottom)+5.25rem))] right-2.5 z-40 flex flex-col items-end sm:bottom-[max(1.25rem,env(safe-area-inset-bottom))] sm:right-5"
       >
-        {/* Playful contextual speech bubble — click cycles inspiring portfolio slogans & triggers spin-hop */}
+        {/* Anime-style compact dialogue pop-up box — click cycles slogans & triggers spin-hop */}
         <AnimatePresence mode="wait">
           {!open && !bubbleDismissed && (
             <motion.button
               key={`${activeStage}-${isLight ? 'l' : 'd'}-${sloganIndex}-${customBubble ? 'c' : 's'}`}
               type="button"
               onClick={() => {
+                const nextIdx = (sloganIndex + 1) % stageSlogans.length;
                 setCustomBubble(null);
-                setSloganIndex((i) => i + 1);
+                setSloganIndex(nextIdx);
                 setBurstId((b) => b + 1);
+                speakLine(stageSlogans[nextIdx]);
               }}
               aria-label="Next companion slogan"
-              initial={prefersReducedMotion ? false : { opacity: 0, y: 6, scale: 0.92 }}
+              initial={prefersReducedMotion ? false : { opacity: 0, y: 6, scale: 0.9 }}
               animate={{ opacity: 1, y: 0, scale: 1 }}
-              exit={{ opacity: 0, y: -4, scale: 0.94 }}
+              exit={{ opacity: 0, y: -4, scale: 0.92 }}
               transition={SPATIAL_SPRING}
-              className="mb-1 hidden cursor-pointer items-center gap-1.5 rounded-full border border-[var(--border-hairline-strong)] bg-[var(--bg-surface)]/95 px-2.5 py-1 font-mono text-[10px] font-semibold text-[var(--text-primary)] shadow-md backdrop-blur-md transition-colors hover:border-[var(--accent-emerald-border)] active:scale-[0.96] sm:inline-flex"
+              className="relative z-10 mb-3 hidden max-w-[205px] cursor-pointer flex-col items-start rounded-xl border border-[var(--border-hairline-strong)] bg-[var(--bg-surface)]/95 px-2.5 py-1.5 text-left shadow-md backdrop-blur-md transition-colors hover:border-[var(--accent-emerald-border)] active:scale-[0.96] sm:inline-flex"
             >
-              <span>{currentQuip}</span>
-              <Sparkles className="h-2.5 w-2.5 shrink-0 text-[var(--accent-emerald)]" />
+              <span className="flex w-full items-center justify-between gap-2 font-mono text-[8.5px] font-bold uppercase tracking-[0.14em] text-[var(--accent-emerald)]">
+                <span>{botName}</span>
+                <Sparkles className="h-2.5 w-2.5 shrink-0" />
+              </span>
+              <span className="mt-0.5 text-[10.5px] font-medium leading-snug text-[var(--text-primary)]">
+                {currentQuip}
+              </span>
+              {/* Subtle anime speech pointer tail */}
+              <span
+                aria-hidden="true"
+                className="absolute -bottom-[5px] right-7 h-2.5 w-2.5 rotate-45 border-b border-r border-[var(--border-hairline-strong)] bg-[var(--bg-surface)]"
+              />
             </motion.button>
           )}
         </AnimatePresence>
@@ -535,7 +564,7 @@ export const PortfolioBot: React.FC<PortfolioBotProps> = ({ onOpenResume }) => {
           whileHover={prefersReducedMotion ? undefined : { scale: 1.08, y: -4 }}
           whileTap={prefersReducedMotion ? undefined : { scale: 0.92 }}
           transition={SPATIAL_SPRING}
-          className="group relative flex h-[96px] w-[88px] items-center justify-center focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-emerald)] sm:h-[112px] sm:w-[104px]"
+          className="group relative flex h-[78px] w-[72px] items-center justify-center focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-emerald)] sm:h-[88px] sm:w-[82px]"
         >
           {open ? (
             <span className="flex h-11 w-11 items-center justify-center rounded-full border border-[var(--border-hairline-strong)] bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-lg">
@@ -590,6 +619,37 @@ export const PortfolioBot: React.FC<PortfolioBotProps> = ({ onOpenResume }) => {
               </div>
 
               <div className="flex items-center gap-1">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const next = !voiceOn;
+                    setVoiceOn(next);
+                    if (next && 'speechSynthesis' in window) {
+                      try {
+                        window.speechSynthesis.cancel();
+                        const u = new SpeechSynthesisUtterance(
+                          isLight ? 'Hey! I am Luo Feng.' : 'Hey traveler! I am Babata.'
+                        );
+                        u.rate = isLight ? 1.02 : 1.1;
+                        u.pitch = isLight ? 1.0 : 1.24;
+                        u.volume = 0.72;
+                        window.speechSynthesis.speak(u);
+                      } catch {
+                        // ignore
+                      }
+                    } else if ('speechSynthesis' in window) {
+                      window.speechSynthesis.cancel();
+                    }
+                  }}
+                  aria-label={voiceOn ? 'Mute companion voice' : 'Enable companion voice'}
+                  aria-pressed={voiceOn}
+                  title={voiceOn ? 'Mute voice' : 'Enable voice'}
+                  className={`inline-flex h-7 w-7 items-center justify-center rounded-full transition-colors hover:bg-[var(--bg-inset)] ${
+                    voiceOn ? 'text-[var(--accent-emerald)]' : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                  }`}
+                >
+                  {voiceOn ? <Volume2 className="h-3.5 w-3.5" /> : <VolumeX className="h-3.5 w-3.5" />}
+                </button>
                 <button
                   type="button"
                   onClick={() => toggleMinimized(true)}
